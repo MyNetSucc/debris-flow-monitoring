@@ -12,10 +12,13 @@ import os
 import sys
 import json
 import time
+import threading
 import requests
+from collections import OrderedDict
 from pathlib import Path
 from datetime import datetime
-from typing import Dict, Set, Optional
+from typing import Dict, List, Optional, Tuple
+from urllib.parse import quote, unquote
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -55,10 +58,29 @@ SAVED_IMAGES_DIR = SCRIPT_DIR / "saved_images"
 # Sync settings
 SYNC_INTERVAL = 5  # seconds between periodic syncs
 SYNC_IMAGES = True  # Whether to sync images
-MAX_RETRIES = 3  # Max retry attempts
-RETRY_DELAY = 2  # Seconds between retries
+MAX_RETRIES = 3  # Max retry attempts (handled solely by urllib3 Retry)
+MAX_SYNCED_IMAGES = 2000  # Upper bound for in-memory synced image cache
 CONNECTION_TIMEOUT = 30  # Request timeout
 UPLOAD_TIMEOUT = 60  # Image upload timeout
+
+sync_lock = threading.Lock()
+
+
+def sanitize_camera_name(camera: str) -> str:
+    """Keep a canonical, path-safe camera directory name (shared contract with server.py)."""
+    return "".join(c for c in str(camera or "") if c.isalnum() or c in "-_()（）")
+
+
+def sanitize_filename(filename: str) -> str:
+    """Keep a canonical, path-safe JPEG filename (shared contract with server.py)."""
+    base = Path(str(filename or "")).name
+    safe = "".join(c for c in base if c.isalnum() or c in "-_.")
+    safe = safe.lstrip(".")
+    if not safe:
+        return ""
+    if not safe.lower().endswith(".jpg"):
+        safe += ".jpg"
+    return safe
 
 # ============ SESSION SETUP WITH RETRY ============
 
@@ -85,26 +107,49 @@ session = create_session()
 # ============ STATS TRACKING ============
 
 class SyncStats:
-    """Track sync statistics"""
-    def __init__(self):
+    """Thread-safe sync statistics with bounded synced_images cache."""
+    def __init__(self, max_cached_images: int = MAX_SYNCED_IMAGES):
+        self._lock = threading.Lock()
+        self._max_cached = max(1, max_cached_images)
         self.status_syncs = 0
         self.image_syncs = 0
         self.errors = 0
         self.last_sync: Optional[str] = None
-        self.synced_images: Set[str] = set()  # Track already synced images
-    
+        self.synced_images: "OrderedDict[str, None]" = OrderedDict()
+
+    def has_synced(self, key: str) -> bool:
+        with self._lock:
+            if key in self.synced_images:
+                self.synced_images.move_to_end(key)
+                return True
+            return False
+
+    def mark_synced(self, key: str):
+        with self._lock:
+            self.synced_images[key] = None
+            self.synced_images.move_to_end(key)
+            while len(self.synced_images) > self._max_cached:
+                self.synced_images.popitem(last=False)
+
     def log_sync(self, sync_type: str):
-        self.last_sync = datetime.now().strftime("%H:%M:%S")
-        if sync_type == "status":
-            self.status_syncs += 1
-        elif sync_type == "image":
-            self.image_syncs += 1
-    
+        with self._lock:
+            self.last_sync = datetime.now().strftime("%H:%M:%S")
+            if sync_type == "status":
+                self.status_syncs += 1
+            elif sync_type == "image":
+                self.image_syncs += 1
+
     def log_error(self):
-        self.errors += 1
-    
+        with self._lock:
+            self.errors += 1
+
     def summary(self) -> str:
-        return f"Status: {self.status_syncs} | Images: {self.image_syncs} | Errors: {self.errors} | Last: {self.last_sync or 'Never'}"
+        with self._lock:
+            return (
+                f"Status: {self.status_syncs} | Images: {self.image_syncs} | "
+                f"Errors: {self.errors} | Cached: {len(self.synced_images)} | "
+                f"Last: {self.last_sync or 'Never'}"
+            )
 
 stats = SyncStats()
 
@@ -131,126 +176,146 @@ def check_server_health() -> bool:
         print(f"[HEALTH] Error: {e}")
         return False
 
+def _parse_saved_image_url(url: str) -> Optional[Tuple[str, str]]:
+    """Extract raw (camera_dir, filename) from a /saved_images/<cam>/<file> URL."""
+    if not url or "/saved_images/" not in url:
+        return None
+    rel = url.split("/saved_images/", 1)[1].split("?", 1)[0].split("#", 1)[0]
+    parts = [unquote(p) for p in rel.split("/") if p]
+    if len(parts) != 2:
+        return None
+    return parts[0], parts[1]
+
+
+def _rewrite_single_url(url: str) -> str:
+    """Normalize a /saved_images/ URL to match server.py's sanitized upload path."""
+    if not url or "/saved_images/" not in url:
+        return url
+    parsed = _parse_saved_image_url(url)
+    if not parsed:
+        return "/saved_images/" + url.split("/saved_images/", 1)[1]
+    raw_cam, raw_file = parsed
+    safe_cam = sanitize_camera_name(raw_cam)
+    safe_file = sanitize_filename(raw_file)
+    if not safe_cam or not safe_file:
+        return url
+    return f"/saved_images/{quote(safe_cam, safe='-_.()（）')}/{quote(safe_file, safe='-_.')}"
+
+
 def rewrite_urls(data: Dict) -> Dict:
-    """Rewrite localhost URLs to relative paths"""
+    """Rewrite image URLs to relative sanitized paths matching server.py upload paths."""
+    out = {}
     for cam, info in data.items():
-        # Fix main image URLs
-        for key in ['imageUrl', 'rawUrl']:
-            if key in info and info[key]:
-                url = info[key]
-                if '/saved_images/' in url:
-                    info[key] = '/saved_images/' + url.split('/saved_images/', 1)[1]
-        
-        # Fix history URLs
-        for key in ['history', 'historyRaw']:
-            if key in info and isinstance(info[key], list):
-                info[key] = [
-                    '/saved_images/' + u.split('/saved_images/', 1)[1] 
-                    if '/saved_images/' in u else u 
-                    for u in info[key]
-                ]
-    return data
+        if not isinstance(info, dict):
+            out[cam] = info
+            continue
+        item = dict(info)
+        for key in ("imageUrl", "rawUrl"):
+            if key in item and item[key]:
+                item[key] = _rewrite_single_url(item[key])
+        for key in ("history", "historyRaw"):
+            if key in item and isinstance(item[key], list):
+                item[key] = [_rewrite_single_url(u) if isinstance(u, str) else u for u in item[key]]
+        out[cam] = item
+    return out
 
-def sync_status() -> bool:
-    """Upload camera_status.json to cloud"""
+
+def read_local_status() -> Optional[Dict]:
+    """Read camera_status.json safely with brief Windows PermissionError retry."""
     if not CAMERA_STATUS_FILE.exists():
-        print(f"[SYNC] No camera_status.json found")
-        return False
-    
-    try:
-        # The detector swaps this file in with an atomic rename; on Windows that can
-        # briefly collide with this read (PermissionError), so retry before failing.
-        data = None
-        for attempt in range(3):
-            try:
-                with open(CAMERA_STATUS_FILE, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                break
-            except PermissionError:
-                if attempt == 2:
-                    print("[SYNC] status file locked by detector, skipping this round")
-                    return False
-                time.sleep(0.05)
-        if data is None:
-            return False
+        print("[SYNC] No camera_status.json found")
+        return None
 
-        # Rewrite URLs
-        data = rewrite_urls(data)
-        
+    for attempt in range(3):
+        try:
+            with open(CAMERA_STATUS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else None
+        except PermissionError:
+            if attempt == 2:
+                print("[SYNC] status file locked by detector, skipping this round")
+                return None
+            time.sleep(0.05)
+        except json.JSONDecodeError as e:
+            stats.log_error()
+            print(f"[SYNC] JSON error: {e}")
+            return None
+        except Exception as e:
+            stats.log_error()
+            print(f"[SYNC] Status read error: {e}")
+            return None
+    return None
+
+
+def sync_status(raw_data: Optional[Dict] = None) -> bool:
+    """Upload camera_status.json to cloud with sanitized relative image URLs."""
+    data = raw_data if raw_data is not None else read_local_status()
+    if data is None:
+        return False
+
+    try:
+        rewritten = rewrite_urls(data)
         response = session.post(
             f"{RENDER_URL}/api/sync/status",
             headers={"X-API-Key": API_KEY},
-            data={"status_data": json.dumps(data, ensure_ascii=False)},
-            timeout=CONNECTION_TIMEOUT
+            data={"status_data": json.dumps(rewritten, ensure_ascii=False)},
+            timeout=CONNECTION_TIMEOUT,
         )
-        
+
         if response.status_code == 200:
             result = response.json()
             stats.log_sync("status")
             print(f"[SYNC] Status: {result.get('cameras', 0)} cameras | {stats.summary()}")
             return True
-        else:
-            stats.log_error()
-            print(f"[SYNC] Status failed: {response.status_code} - {response.text[:100]}")
-            return False
-            
+        stats.log_error()
+        print(f"[SYNC] Status failed: {response.status_code} - {response.text[:100]}")
+        return False
     except requests.exceptions.ConnectionError:
         stats.log_error()
         print("[SYNC] Connection error - server unreachable")
-        return False
-    except json.JSONDecodeError as e:
-        stats.log_error()
-        print(f"[SYNC] JSON error: {e}")
         return False
     except Exception as e:
         stats.log_error()
         print(f"[SYNC] Status error: {e}")
         return False
 
+
 def sync_image(cam_name: str, filename: str, filepath: Path) -> bool:
-    """Upload a single image to cloud with retry"""
-    image_key = f"{cam_name}/{filename}"
-    
-    # Skip if already synced this session
-    if image_key in stats.synced_images:
+    """Upload a single image to cloud (retries handled solely by urllib3 Retry)."""
+    safe_cam = sanitize_camera_name(cam_name)
+    safe_file = sanitize_filename(filename)
+    if not safe_cam or not safe_file:
+        return False
+
+    image_key = f"{safe_cam}/{safe_file}"
+    if stats.has_synced(image_key):
         return True
-    
-    for attempt in range(MAX_RETRIES):
-        try:
-            with open(filepath, 'rb') as f:
-                response = session.post(
-                    f"{RENDER_URL}/api/sync/image",
-                    headers={"X-API-Key": API_KEY},
-                    data={"camera": cam_name, "filename": filename},
-                    files={"image": (filename, f, "image/jpeg")},
-                    timeout=UPLOAD_TIMEOUT
-                )
-            
-            if response.status_code == 200:
-                stats.log_sync("image")
-                stats.synced_images.add(image_key)
-                return True
-            else:
-                if attempt < MAX_RETRIES - 1:
-                    time.sleep(RETRY_DELAY)
-                    continue
-                stats.log_error()
-                print(f"[SYNC] Image failed: {cam_name}/{filename} - {response.status_code}")
-                return False
-                
-        except requests.exceptions.ConnectionError:
-            if attempt < MAX_RETRIES - 1:
-                time.sleep(RETRY_DELAY)
-                continue
-            stats.log_error()
-            print(f"[SYNC] Image connection error: {cam_name}/{filename}")
-            return False
-        except Exception as e:
-            stats.log_error()
-            print(f"[SYNC] Image error: {e}")
-            return False
-    
-    return False
+
+    try:
+        img_bytes = filepath.read_bytes()
+        response = session.post(
+            f"{RENDER_URL}/api/sync/image",
+            headers={"X-API-Key": API_KEY},
+            data={"camera": safe_cam, "filename": safe_file},
+            files={"image": (safe_file, img_bytes, "image/jpeg")},
+            timeout=UPLOAD_TIMEOUT,
+        )
+
+        if response.status_code == 200:
+            stats.log_sync("image")
+            stats.mark_synced(image_key)
+            return True
+        stats.log_error()
+        print(f"[SYNC] Image failed: {safe_cam}/{safe_file} - {response.status_code}")
+        return False
+    except requests.exceptions.ConnectionError:
+        stats.log_error()
+        print(f"[SYNC] Image connection error: {safe_cam}/{safe_file}")
+        return False
+    except Exception as e:
+        stats.log_error()
+        print(f"[SYNC] Image error: {e}")
+        return False
 
 # ============ THREAD POOL ============
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -258,49 +323,81 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 # Create a thread pool for parallel uploads
 executor = ThreadPoolExecutor(max_workers=8)
 
-def sync_recent_images() -> int:
-    """Sync the LATEST image from each camera folder in PARALLEL"""
+def collect_image_pairs(status_data: Dict) -> List[Tuple[str, str, Path]]:
+    """Collect (camera, filename, local_path) for imageUrl/rawUrl pairs referenced in camera_status.json."""
+    tasks: List[Tuple[str, str, Path]] = []
+    seen = set()
+    images_root = SAVED_IMAGES_DIR.resolve()
+    for info in status_data.values():
+        if not isinstance(info, dict):
+            continue
+        for key in ("imageUrl", "rawUrl"):
+            url = info.get(key)
+            parsed = _parse_saved_image_url(url) if isinstance(url, str) else None
+            if not parsed:
+                continue
+            raw_cam, raw_file = parsed
+            if raw_cam == "demo":
+                continue
+            local_path = (images_root / raw_cam / raw_file).resolve()
+            try:
+                local_path.relative_to(images_root)
+            except ValueError:
+                continue
+            if not local_path.is_file():
+                continue
+            dedup_key = (raw_cam, raw_file)
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            tasks.append((raw_cam, raw_file, local_path))
+    return tasks
+
+
+def sync_recent_images(status_data: Optional[Dict] = None) -> int:
+    """Sync imageUrl/rawUrl pairs referenced by camera_status.json in parallel."""
     if not SAVED_IMAGES_DIR.exists():
         return 0
-    
+
+    data = status_data if status_data is not None else read_local_status()
+    if data is None:
+        return 0
+
+    pairs = collect_image_pairs(data)
+    if not pairs:
+        return 0
+
     synced = 0
-    total_cams = 0
-    
-    # Collect all upload tasks
-    upload_tasks = []
-    
-    for cam_dir in SAVED_IMAGES_DIR.iterdir():
-        if not cam_dir.is_dir() or cam_dir.name == 'demo':
-            continue
-        
-        total_cams += 1
-        cam_name = cam_dir.name
-        
-        # Find the most recent image
-        jpg_files = list(cam_dir.glob("*.jpg"))
-        if not jpg_files:
-            continue
-        
-        latest_file = max(jpg_files, key=lambda f: f.stat().st_mtime)
-        
-        # Submit task to executor
-        upload_tasks.append(
-            executor.submit(sync_image, cam_name, latest_file.name, latest_file)
-        )
-    
-    # Process results as they complete
-    if upload_tasks:
-        for future in as_completed(upload_tasks):
-            try:
-                if future.result():
-                    synced += 1
-            except Exception as e:
-                print(f"[SYNC] Parallel task error: {e}")
-    
+    upload_tasks = [
+        executor.submit(sync_image, cam_name, filename, filepath)
+        for cam_name, filename, filepath in pairs
+    ]
+    for future in as_completed(upload_tasks):
+        try:
+            if future.result():
+                synced += 1
+        except Exception as e:
+            print(f"[SYNC] Parallel task error: {e}")
+
     if synced > 0:
-        print(f"[SYNC] Images: {synced}/{total_cams} cameras (Parallel) | {stats.summary()}")
-    
+        print(f"[SYNC] Images: {synced}/{len(pairs)} files (Paired/Parallel) | {stats.summary()}")
+
     return synced
+
+
+def sync_cycle() -> bool:
+    """Run one serialized image-pair + status sync cycle under sync_lock."""
+    if not sync_lock.acquire(blocking=False):
+        return False
+    try:
+        data = read_local_status()
+        if data is None:
+            return False
+        if SYNC_IMAGES:
+            sync_recent_images(data)
+        return sync_status(data)
+    finally:
+        sync_lock.release()
 
 # ============ FILE WATCHER ============
 
@@ -315,10 +412,7 @@ if WATCHDOG_AVAILABLE:
                 now = time.time()
                 if now - self.last_sync > 2:  # Debounce
                     self.last_sync = now
-                    # Upload images FIRST, then status
-                    if SYNC_IMAGES:
-                        sync_recent_images()
-                    sync_status()
+                    sync_cycle()
 
 # ============ MAIN ============
 
@@ -331,7 +425,7 @@ def print_banner():
     print(f"   Status:  {CAMERA_STATUS_FILE}")
     print(f"   Images:  {SAVED_IMAGES_DIR}")
     print(f"   Sync:    Every {SYNC_INTERVAL}s | Images: {'ON' if SYNC_IMAGES else 'OFF'}")
-    print(f"   Retry:   {MAX_RETRIES} attempts with {RETRY_DELAY}s delay")
+    print(f"   Retry:   {MAX_RETRIES} attempts (urllib3 Retry backoff)")
     print("=" * 60 + "\n")
 
 def main():
@@ -350,9 +444,7 @@ def main():
     
     # Initial sync
     print("\n[INIT] Performing initial sync...")
-    if SYNC_IMAGES:
-        sync_recent_images()
-    sync_status()
+    sync_cycle()
     
     # Setup file watcher if available
     observer = None
@@ -371,9 +463,7 @@ def main():
         while True:
             time.sleep(SYNC_INTERVAL)
             # Periodic sync as backup
-            if SYNC_IMAGES:
-                sync_recent_images()
-            sync_status()
+            sync_cycle()
             
     except KeyboardInterrupt:
         print("\n\n[STOP] Shutting down...")
