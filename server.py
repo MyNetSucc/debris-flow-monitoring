@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Header, UploadFile, File, Form, Request, Body
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
@@ -126,6 +126,80 @@ def safe_read_json(filepath: Path, default=None):
     return default
 
 # ===== API ROUTES =====
+
+def _parse_timestamp_seconds(ts: object) -> Optional[float]:
+    """Parse a camera timestamp string into Unix epoch seconds."""
+    if not isinstance(ts, str) or not ts.strip():
+        return None
+    raw = ts.strip()
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").timestamp()
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+@app.get("/healthz", response_class=PlainTextResponse)
+def healthz():
+    """Lightweight liveness probe."""
+    return PlainTextResponse("ok")
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+def prometheus_metrics():
+    """Prometheus text-format metrics: service up, alert counts, latest inference timestamp."""
+    data = safe_read_json(CAMERA_STATUS_FILE, {})
+    if not isinstance(data, dict):
+        data = {}
+
+    alert_counts = {"green": 0, "yellow": 0, "red": 0}
+    unknown_count = 0
+    latest_ts = 0.0
+
+    for entry in data.values():
+        if not isinstance(entry, dict):
+            continue
+        alert = str(entry.get("alert") or "").strip().lower()
+        if alert in alert_counts:
+            alert_counts[alert] += 1
+        else:
+            unknown_count += 1
+
+        ts_sec = _parse_timestamp_seconds(entry.get("timestamp"))
+        if ts_sec is not None and ts_sec > latest_ts:
+            latest_ts = ts_sec
+
+    lines = [
+        "# HELP debris_flow_server_up Whether the debris flow monitoring web server is up (1 = up).",
+        "# TYPE debris_flow_server_up gauge",
+        "debris_flow_server_up 1",
+        "# HELP debris_flow_cameras_total Total number of monitoring stations in camera_status.json.",
+        "# TYPE debris_flow_cameras_total gauge",
+        f"debris_flow_cameras_total {len(data)}",
+        "# HELP debris_flow_cameras_by_alert Number of monitoring stations by current alert level.",
+        "# TYPE debris_flow_cameras_by_alert gauge",
+        f'debris_flow_cameras_by_alert{{alert="green"}} {alert_counts["green"]}',
+        f'debris_flow_cameras_by_alert{{alert="yellow"}} {alert_counts["yellow"]}',
+        f'debris_flow_cameras_by_alert{{alert="red"}} {alert_counts["red"]}',
+    ]
+    if unknown_count > 0:
+        lines.append(f'debris_flow_cameras_by_alert{{alert="unknown"}} {unknown_count}')
+
+    lines.extend([
+        "# HELP debris_flow_last_inference_timestamp_seconds Unix timestamp of the most recent inference across all stations (0 if none).",
+        "# TYPE debris_flow_last_inference_timestamp_seconds gauge",
+        f"debris_flow_last_inference_timestamp_seconds {int(latest_ts) if latest_ts else 0}",
+        "",
+    ])
+
+    return PlainTextResponse(
+        "\n".join(lines),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
+
 
 @app.get("/api/health")
 def health():

@@ -1,0 +1,33 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ymc0/debris-flow-monitoring:latest
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      PORT: "8000"
+      TZ: "Asia/Taipei"
+      SYNC_API_KEY: "${SYNC_API_KEY:-}"
+    volumes:
+      # Ensure ./camera_status.json exists as a file before `docker compose up`
+      # (otherwise Docker will create it as a directory).
+      - ./camera_status.json:/app/camera_status.json
+      - ./saved_images:/app/saved_images
+      - ./logs:/app/logs
+      # Uncomment when a real host cctv.json is present:
+      # - ./cctv.json:/app/cctv.json:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
