@@ -4,9 +4,9 @@ Production-ready version with enhanced error handling and features
 """
 import os
 import csv
+import hmac
 import json
 import time
-import shutil
 import logging
 import threading
 from pathlib import Path
@@ -45,6 +45,31 @@ REASON_CODES = {
 }
 ACK_ACTIONS = {"ack", "unack", "clear_red"}
 acks_lock = threading.Lock()
+status_lock = threading.Lock()
+
+# Guardrails
+MAX_UPLOAD_IMAGE_BYTES = 10 * 1024 * 1024   # 10 MB
+MAX_STATUS_BYTES = 10 * 1024 * 1024         # 10 MB
+MAX_TAIL_BYTES = 10 * 1024 * 1024           # 10 MB
+MAX_METRICS_POINTS = 5000
+JPEG_MAGIC_BYTES = b"\xff\xd8\xff"
+
+
+def sanitize_camera_name(camera: str) -> str:
+    """Keep a canonical, path-safe camera directory name (shared contract with sync_to_cloud.py)."""
+    return "".join(c for c in str(camera or "") if c.isalnum() or c in "-_()（）")
+
+
+def sanitize_filename(filename: str) -> str:
+    """Keep a canonical, path-safe JPEG filename (shared contract with sync_to_cloud.py)."""
+    base = Path(str(filename or "")).name
+    safe = "".join(c for c in base if c.isalnum() or c in "-_.")
+    safe = safe.lstrip(".")
+    if not safe:
+        return ""
+    if not safe.lower().endswith(".jpg"):
+        safe += ".jpg"
+    return safe
 
 # Stats tracking
 stats = {
@@ -89,10 +114,10 @@ app.add_middleware(
 API_KEY = os.environ.get("SYNC_API_KEY", "")
 
 def verify_api_key(x_api_key: Optional[str]) -> bool:
-    """Verify API key for protected endpoints"""
+    """Verify API key for protected endpoints using constant-time comparison."""
     if not API_KEY:
         raise HTTPException(status_code=500, detail="Server API key not configured")
-    if x_api_key != API_KEY:
+    if not x_api_key or not hmac.compare_digest(x_api_key, API_KEY):
         stats["errors"] += 1
         raise HTTPException(status_code=401, detail="Invalid API key")
     return True
@@ -267,10 +292,9 @@ def _metrics_path(camera: str) -> Path:
     is the obvious attempt; resolving and then re-checking containment catches
     both that and symlink tricks.
     """
-    if not camera or len(camera) > 120:
+    if not camera or len(camera) > 120 or ".." in camera or "/" in camera or "\\" in camera or "\x00" in camera:
         raise HTTPException(status_code=400, detail="Invalid camera name")
-    safe = camera.replace("/", "").replace("\\", "").replace("\x00", "")
-    path = (METRICS_DIR / f"{safe}.csv").resolve()
+    path = (METRICS_DIR / f"{camera}.csv").resolve()
     try:
         path.relative_to(METRICS_DIR.resolve())
     except ValueError:
@@ -312,10 +336,11 @@ def get_metrics(camera: str, hours: float = 24.0, max_points: int = 720):
 
     # Downsample, but never drop a row where the alert level changed — those are
     # the only rows an operator actually looks for in a long series.
+    effective_max = MAX_METRICS_POINTS if max_points <= 0 else min(max_points, MAX_METRICS_POINTS)
     truncated = False
-    if max_points > 0 and len(rows) > max_points:
+    if len(rows) > effective_max:
         truncated = True
-        step = len(rows) / max_points
+        step = len(rows) / effective_max
         keep, prev_alert, nxt = [], None, 0.0
         for i, (t, row) in enumerate(rows):
             alert = row.get("alert")
@@ -364,10 +389,11 @@ def get_events(limit: int = 200, tail_bytes: int = 2_000_000):
     if not EVENTS_FILE.exists():
         return result
 
+    clamped_tail = max(1024, min(tail_bytes, MAX_TAIL_BYTES))
     try:
         size = EVENTS_FILE.stat().st_size
         with open(EVENTS_FILE, "rb") as f:
-            start = max(0, size - max(1024, tail_bytes))
+            start = max(0, size - clamped_tail)
             f.seek(start)
             blob = f.read()
     except OSError as e:
@@ -532,25 +558,50 @@ def post_ack(payload: dict = Body(...)):
 
 @app.post("/api/sync/status")
 def upload_status(status_data: str = Form(...), x_api_key: Optional[str] = Header(None)):
-    """Upload camera status JSON from local detection"""
+    """Upload camera status JSON from local detection (atomic write under lock)."""
     verify_api_key(x_api_key)
+    if len(status_data.encode("utf-8", errors="ignore")) > MAX_STATUS_BYTES:
+        stats["errors"] += 1
+        raise HTTPException(status_code=413, detail="Status payload too large")
     try:
         data = json.loads(status_data)
-        with open(CAMERA_STATUS_FILE, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        
-        stats["status_uploads"] += 1
-        stats["last_sync"] = datetime.utcnow().isoformat()
-        
-        logger.info(f"Status uploaded: {len(data)} cameras")
-        return {"success": True, "cameras": len(data), "time": stats["last_sync"]}
     except json.JSONDecodeError:
         stats["errors"] += 1
         raise HTTPException(status_code=400, detail="Invalid JSON")
+    if not isinstance(data, dict):
+        stats["errors"] += 1
+        raise HTTPException(status_code=400, detail="Status payload must be a JSON object")
+
+    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    tmp_path = CAMERA_STATUS_FILE.with_name(CAMERA_STATUS_FILE.name + ".tmp")
+    try:
+        with status_lock:
+            CAMERA_STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                f.write(payload)
+            for attempt in range(5):
+                try:
+                    os.replace(tmp_path, CAMERA_STATUS_FILE)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.05)
+
+        stats["status_uploads"] += 1
+        stats["last_sync"] = datetime.utcnow().isoformat()
+
+        logger.info(f"Status uploaded: {len(data)} cameras")
+        return {"success": True, "cameras": len(data), "time": stats["last_sync"]}
     except Exception as e:
         stats["errors"] += 1
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
         logger.error(f"Status upload error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to save status data")
 
 @app.post("/api/sync/image")
 def upload_image(
@@ -559,46 +610,62 @@ def upload_image(
     image: UploadFile = File(...),
     x_api_key: Optional[str] = Header(None)
 ):
-    """Upload detection image from local detection"""
+    """Upload detection image from local detection with size, path, and JPEG checks."""
     verify_api_key(x_api_key)
     try:
-        # Sanitize camera name (remove potentially dangerous characters)
-        safe_camera = "".join(c for c in camera if c.isalnum() or c in '-_()（）')
+        # Sanitize camera name and filename
+        safe_camera = sanitize_camera_name(camera)
         if not safe_camera:
             raise HTTPException(status_code=400, detail="Invalid camera name")
-        
-        cam_dir = SAVED_IMAGES_DIR / safe_camera
+
+        safe_filename = sanitize_filename(filename)
+        if not safe_filename:
+            raise HTTPException(status_code=400, detail="Invalid filename")
+
+        images_root = SAVED_IMAGES_DIR.resolve()
+        cam_dir = (images_root / safe_camera).resolve()
+        file_path = (cam_dir / safe_filename).resolve()
+        try:
+            cam_dir.relative_to(images_root)
+            file_path.relative_to(images_root)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid upload path")
+
+        # Read bounded bytes to enforce 10 MB limit before writing to disk
+        data = image.file.read(MAX_UPLOAD_IMAGE_BYTES + 1)
+        if len(data) > MAX_UPLOAD_IMAGE_BYTES:
+            stats["errors"] += 1
+            raise HTTPException(status_code=413, detail="Image exceeds 10 MB limit")
+        if len(data) < 3 or not data.startswith(JPEG_MAGIC_BYTES):
+            stats["errors"] += 1
+            raise HTTPException(status_code=400, detail="Invalid JPEG image")
+
         cam_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Sanitize filename
-        safe_filename = "".join(c for c in filename if c.isalnum() or c in '-_.')
-        if not safe_filename.endswith('.jpg'):
-            safe_filename += '.jpg'
-        
-        file_path = cam_dir / safe_filename
-        with open(file_path, 'wb') as f:
-            shutil.copyfileobj(image.file, f)
-        
+        tmp_path = file_path.with_name(file_path.name + ".tmp")
+        with open(tmp_path, "wb") as f:
+            f.write(data)
+        os.replace(tmp_path, file_path)
+
         stats["image_uploads"] += 1
-        
+
         return {
-            "success": True, 
+            "success": True,
             "path": f"/saved_images/{safe_camera}/{safe_filename}",
-            "size": file_path.stat().st_size
+            "size": len(data)
         }
     except HTTPException:
         raise
     except Exception as e:
         stats["errors"] += 1
         logger.error(f"Image upload error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to save image")
 
 @app.post("/api/cleanup")
 def cleanup_old_images(
     max_age_hours: int = Form(24),
     x_api_key: Optional[str] = Header(None)
 ):
-    """Clean up old images to save disk space"""
+    """Clean up old images to save disk space (never removes saved_images/demo/)."""
     verify_api_key(x_api_key)
     
     if max_age_hours < 1:
@@ -608,8 +675,10 @@ def cleanup_old_images(
     deleted = 0
     
     try:
+        if not SAVED_IMAGES_DIR.exists():
+            return {"success": True, "deleted": 0}
         for cam_dir in SAVED_IMAGES_DIR.iterdir():
-            if not cam_dir.is_dir():
+            if not cam_dir.is_dir() or cam_dir.name == "demo":
                 continue
             for img_file in cam_dir.glob("*.jpg"):
                 if datetime.fromtimestamp(img_file.stat().st_mtime) < cutoff:
@@ -620,7 +689,7 @@ def cleanup_old_images(
         return {"success": True, "deleted": deleted}
     except Exception as e:
         logger.error(f"Cleanup error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to clean up images")
 
 # ===== ROOT =====
 

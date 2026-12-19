@@ -169,24 +169,49 @@ logging.basicConfig(
 log = logging.getLogger('df-app')
 
 EVENTS_JSONL = str(LOG_DIR / 'events.jsonl')
+EVENTS_MAX_BYTES = 10_000_000
+EVENTS_BACKUP_COUNT = 5
 METRICS_DIR  = 'logs/metrics'
 os.makedirs(METRICS_DIR, exist_ok=True)
+events_lock  = threading.Lock()
+metrics_lock = threading.Lock()
+infer_lock   = threading.Lock()
+
+def _rotate_events_if_needed():
+    """Rotate events.jsonl under events_lock when it exceeds EVENTS_MAX_BYTES."""
+    if not os.path.exists(EVENTS_JSONL):
+        return
+    try:
+        if os.path.getsize(EVENTS_JSONL) < EVENTS_MAX_BYTES:
+            return
+        for idx in range(EVENTS_BACKUP_COUNT - 1, 0, -1):
+            src = f'{EVENTS_JSONL}.{idx}'
+            dst = f'{EVENTS_JSONL}.{idx + 1}'
+            if os.path.exists(src):
+                os.replace(src, dst)
+        os.replace(EVENTS_JSONL, f'{EVENTS_JSONL}.1')
+    except OSError as e:
+        log.warning(f'rotate {EVENTS_JSONL} failed: {e}')
 
 def log_event(event: str, cam: str, **payload):
     rec = {'ts': datetime.utcnow().isoformat()+'Z', 'event': event, 'camera': cam, 'site': SITE_NAME}
     rec.update(payload)
-    with open(EVENTS_JSONL, 'a', encoding='utf-8') as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+    line = json.dumps(rec, ensure_ascii=False) + '\n'
+    with events_lock:
+        _rotate_events_if_needed()
+        with open(EVENTS_JSONL, 'a', encoding='utf-8') as f:
+            f.write(line)
 
 def append_metrics(cam: str, timestamp: str, prop: dict, conf: dict, alert: str, y_reason: str, r_reason: str):
     path = os.path.join(METRICS_DIR, f'{cam}.csv')
     hdr = ['timestamp'] + [f'{k}_prop' for k in LABELS] + [f'{k}_conf' for k in LABELS] + ['alert','yellowReason','redReason']
-    newfile = not os.path.exists(path)
-    with open(path, 'a', newline='', encoding='utf-8') as f:
-        w = csv.writer(f)
-        if newfile: w.writerow(hdr)
-        row = [timestamp] + [prop.get(k,0) for k in LABELS] + [conf.get(k,0) for k in LABELS] + [alert, y_reason, r_reason]
-        w.writerow(row)
+    row = [timestamp] + [prop.get(k,0) for k in LABELS] + [conf.get(k,0) for k in LABELS] + [alert, y_reason, r_reason]
+    with metrics_lock:
+        newfile = not os.path.exists(path)
+        with open(path, 'a', newline='', encoding='utf-8') as f:
+            w = csv.writer(f)
+            if newfile: w.writerow(hdr)
+            w.writerow(row)
 
 # ================== YOLO & HTTP ================== #
 model = YOLO(MODEL_PATH)
@@ -315,6 +340,7 @@ prev_rock_boxes      = defaultdict(deque)     # cam -> deque[[x1,y1,x2,y2],...]*
 prev_move_cnt        = defaultdict(int)       # cam -> 連續移動幀數
 alert_state          = defaultdict(lambda: ('green', 0.0))   # cam -> (level, expire_ts)
 red_since_ts         = defaultdict(float)     # cam -> 本次紅燈起始時間（0 = 非紅燈）
+red_reason_map       = {}                     # cam -> 紅燈觸發原因（跨重啟保留）
 report_ts            = defaultdict(deque)     # cam -> 最近成功回報時間，用來估回報節奏
 yellow_since_ts      = defaultdict(float)     # cam -> 黃燈起始時間
 last_muddy_seen_ts   = defaultdict(float)     # cam -> 最近看到 muddy 時間
@@ -335,7 +361,12 @@ def save_alert_state():
         snapshot = {
             'saved_at': time.time(),
             'cameras': {
-                cam: {'level': lvl, 'expire': exp, 'redSince': red_since_ts.get(cam, 0.0)}
+                cam: {
+                    'level': lvl,
+                    'expire': exp,
+                    'redSince': red_since_ts.get(cam, 0.0),
+                    'redReason': red_reason_map.get(cam, camera_status.get(cam, {}).get('redReason', '')),
+                }
                 for cam, (lvl, exp) in list(alert_state.items())
                 if lvl == 'red' and exp
             }
@@ -378,6 +409,8 @@ def load_alert_state():
                 continue          # 鎖定已到期，讓它重新判定
             alert_state[cam] = ('red', exp)
             red_since_ts[cam] = float(rec.get('redSince') or 0.0)
+            if rec.get('redReason'):
+                red_reason_map[cam] = str(rec.get('redReason'))
             restored += 1
         except (TypeError, ValueError):
             continue              # 單筆壞掉就跳過，不影響其他攝影機
@@ -572,7 +605,8 @@ def detect_once(cam, url, driver: webdriver.Chrome):
         H, W = frame.shape[:2]
         raw_frame = frame.copy()  # 原圖保存
 
-        res = model(frame, conf=CONF_THRES, verbose=False)[0]
+        with infer_lock:
+            res = model(frame, conf=CONF_THRES, verbose=False)[0]
         masks = res.masks.data.cpu().numpy() if getattr(res, 'masks', None) is not None else None
 
         # ---- 本幀統計 ----
@@ -643,7 +677,7 @@ def detect_once(cam, url, driver: webdriver.Chrome):
 
         if cur == 'red' and now < exp:
             alert = 'red'
-            red_reason = camera_status.get(cam, {}).get('redReason','')
+            red_reason = camera_status.get(cam, {}).get('redReason') or red_reason_map.get(cam, '')
             # 鎖定期間補回起始時間。exp 就是 start + HOLD_RED_SEC，所以這是精確
             # 反推而非估計；沒有它，重啟後回復的紅燈會永遠說不出事件何時發生。
             if not red_since_ts.get(cam):
@@ -676,6 +710,7 @@ def detect_once(cam, url, driver: webdriver.Chrome):
                 red_since_ts[cam] = now
                 alert = 'red'
                 red_reason = 'debris_flow' if has_debris else 'large_rock_move'
+                red_reason_map[cam] = red_reason
             else:
                 if base == 'yellow' and cur != 'yellow':
                     yellow_since_ts[cam] = now
@@ -684,6 +719,7 @@ def detect_once(cam, url, driver: webdriver.Chrome):
                 alert_state[cam] = (base, 0.0)
                 if cur == 'red':
                     red_since_ts.pop(cam, None)   # 鎖定到期，本次紅燈事件結束
+                    red_reason_map.pop(cam, None)
                 alert = base
                 yellow_reason = ('muddy_vs_clear_overlap' if (base=='yellow' and overlap_mc) else
                                  'muddy_dominant' if base=='yellow' else '')
