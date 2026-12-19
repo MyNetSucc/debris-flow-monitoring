@@ -33,7 +33,7 @@ jobs:
         run: python -c "import server; print(server.app.title)"
 
       - name: Run unit and smoke tests
-        run: pytest -v tests/test_server.py
+        run: python -m pytest -v tests/test_server.py
 
   build-and-push:
     name: Build and push Docker image
