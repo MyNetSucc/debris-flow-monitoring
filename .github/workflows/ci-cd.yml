@@ -62,7 +62,8 @@ jobs:
           echo "=== /metrics ==="
           curl -fsS http://127.0.0.1:8000/metrics
           echo "=== / (console) ==="
-          curl -fsSI http://127.0.0.1:8000/ | head -n 5
+          curl -fsS -o /tmp/console.html -w "HTTP %{http_code} %{content_type} (%{size_download} bytes)\n" http://127.0.0.1:8000/
+          grep -qi "<html" /tmp/console.html
 
       - name: Log in to Docker Hub
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
