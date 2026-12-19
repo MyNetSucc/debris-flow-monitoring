@@ -1,0 +1,29 @@
+groups:
+  - name: debris_flow_alerts
+    rules:
+      - alert: DebrisFlowServerDown
+        expr: up{job="debris-flow-web"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Debris flow monitoring web server is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} (job={{ $labels.job }}) for more than 1 minute."
+
+      - alert: DebrisFlowRedAlert
+        expr: debris_flow_cameras_by_alert{alert="red"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Red debris flow alert detected"
+          description: "{{ $value }} monitoring station(s) are currently in red alert state."
+
+      - alert: DebrisFlowInferenceStale
+        expr: (time() - debris_flow_last_inference_timestamp_seconds) > 1800 and debris_flow_last_inference_timestamp_seconds > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Debris flow inference data is stale"
+          description: "The latest inference timestamp has not been updated for more than 30 minutes ({{ $value | humanizeDuration }} behind)."
