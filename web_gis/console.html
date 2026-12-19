@@ -7,14 +7,6 @@
   <title>土石流監測值班台 | Debris Flow Operations Console</title>
   <meta name="description" content="土石流即時監測值班監控台 — 警報優先、相機健康度、事件時間軸">
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap"
-    rel="stylesheet">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@latest/dist/ol.css">
-  <script src="https://cdn.jsdelivr.net/npm/ol@latest/dist/ol.js"></script>
-
   <style>
     /* ============================================================
        Design tokens
@@ -32,9 +24,9 @@
       --line-strong: rgba(148, 163, 184, .32);
 
       --fg-0: #f8fafc;
-      --fg-1: #cbd5e1;
-      --fg-2: #94a3b8;
-      --fg-3: #64748b;
+      --fg-1: #dbe4ef;
+      --fg-2: #b0becf;
+      --fg-3: #8f9fb5;
 
       --accent: #38bdf8;
       --accent-dim: rgba(56, 189, 248, .16);
@@ -42,31 +34,31 @@
       /* Alert semantics. Kept as the domain's red/yellow/green, but
          tuned for contrast on a dark ground and always paired with an
          icon + text so colour is never the only signal. */
-      --red: #ff4d4f;
-      --red-dim: rgba(255, 77, 79, .16);
+      --red: #ff6b6d;
+      --red-dim: rgba(255, 77, 79, .18);
       --red-glow: rgba(255, 77, 79, .45);
       --yellow: #fbbf24;
-      --yellow-dim: rgba(251, 191, 36, .16);
-      --green: #22c55e;
-      --green-dim: rgba(34, 197, 94, .14);
-      --gray: #7c8aa0;
-      --gray-dim: rgba(124, 138, 160, .16);
+      --yellow-dim: rgba(251, 191, 36, .18);
+      --green: #4ade80;
+      --green-dim: rgba(34, 197, 94, .16);
+      --gray: #9aa8bc;
+      --gray-dim: rgba(148, 163, 184, .18);
 
       /* Detection classes */
       --c-clear: #38bdf8;
       --c-muddy: #fbbf24;
-      --c-debris: #ff4d4f;
-      --c-rock: #a78bfa;
+      --c-debris: #ff6b6d;
+      --c-rock: #c4b5fd;
 
       --radius: 10px;
       --radius-lg: 14px;
-      --header-h: 4.2rem;
-      --col-queue: 23rem;
+      --header-h: 4.5rem;
+      --col-queue: 24rem;
       --col-detail: 27rem;
-      --feed-h: 13rem;
+      --feed-h: 13.5rem;
       --tile: 15rem;
       --shadow: 0 12px 32px rgba(0, 0, 0, .45);
-      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
     }
 
     :root[data-theme="light"] {
@@ -78,9 +70,9 @@
       --line: rgba(15, 23, 42, .12);
       --line-strong: rgba(15, 23, 42, .25);
       --fg-0: #0f172a;
-      --fg-1: #334155;
-      --fg-2: #64748b;
-      --fg-3: #94a3b8;
+      --fg-1: #1e293b;
+      --fg-2: #475569;
+      --fg-3: #64748b;
       --accent: #0284c7;
       --accent-dim: rgba(2, 132, 199, .12);
       --red: #dc2626;
@@ -113,7 +105,7 @@
       height: 100%;
       background: var(--bg-0);
       color: var(--fg-0);
-      font-family: 'Inter', 'Noto Sans TC', system-ui, sans-serif;
+      font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
       overflow: hidden;
     }
 
@@ -179,7 +171,28 @@
     .kpi.yellow { color: var(--yellow); } .kpi.yellow .k-num { color: var(--yellow); }
     .kpi.gray { color: var(--gray); } .kpi.gray .k-num { color: var(--gray); }
     .kpi.green { color: var(--green); } .kpi.green .k-num { color: var(--green); }
+    .kpi.total { color: var(--accent); } .kpi.total .k-num { color: var(--fg-0); }
     .kpi.red[data-hot="1"] { animation: kpiPulse 1.3s ease-in-out infinite; }
+
+    .demo-chip {
+      display: inline-flex; align-items: center; gap: .25rem;
+      padding: .18rem .5rem; border-radius: 6px;
+      background: #b45309; color: #fff;
+      font-size: .68rem; font-weight: 800; letter-spacing: .04em;
+      white-space: nowrap;
+    }
+
+    .fresh-pill {
+      display: inline-flex; align-items: center; gap: .3rem;
+      padding: .12rem .45rem; border-radius: 999px;
+      font-size: .66rem; font-weight: 700; white-space: nowrap;
+      background: var(--gray-dim); color: var(--gray);
+    }
+    .fresh-pill.fresh { background: var(--green-dim); color: var(--green); }
+    .fresh-pill.stale { background: var(--yellow-dim); color: var(--yellow); }
+    .fresh-pill.expired { background: var(--red-dim); color: var(--red); }
+
+    .mobile-summary { display: none; }
     @keyframes kpiPulse {
       0%, 100% { box-shadow: 0 0 0 0 var(--red-glow); }
       50% { box-shadow: 0 0 0 .5rem rgba(255, 77, 79, 0); }
@@ -331,10 +344,12 @@
     .q-main { min-width: 0; }
     .q-name { font-size: .87rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .q-meta { font-size: .7rem; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .q-cls { font-size: .71rem; color: var(--fg-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: .08rem; }
     .q-reason { font-size: .72rem; color: var(--yellow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .q-row.a-red .q-reason { color: var(--red); }
-    .q-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: .18rem; }
+    .q-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: .16rem; }
     .q-age { font-size: .68rem; color: var(--fg-3); font-family: var(--mono); }
+    .q-time { font-size: .64rem; color: var(--fg-3); font-family: var(--mono); }
     .q-age.stale { color: var(--yellow); }
     .q-age.offline { color: var(--red); }
 
@@ -347,7 +362,8 @@
     .badge.yellow { background: var(--yellow-dim); color: var(--yellow); }
     .badge.green { background: var(--green-dim); color: var(--green); }
     .badge.gray { background: var(--gray-dim); color: var(--gray); }
-    .badge.ack { background: var(--bg-3); color: var(--fg-2); }
+    .badge.ack { background: var(--bg-3); color: var(--fg-1); border: 1px solid var(--line-strong); }
+    .badge.unack { background: var(--red-dim); color: var(--red); border: 1px solid var(--red); }
 
     .empty { padding: 2rem 1rem; text-align: center; color: var(--fg-3); font-size: .82rem; }
     .empty .big { font-size: 2rem; display: block; margin-bottom: .4rem; }
@@ -357,10 +373,28 @@
        ============================================================ */
     .center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-0); }
     .map-wrap { flex: 1 1 auto; position: relative; min-height: 0; }
-    #map { position: absolute; inset: 0; background: var(--bg-0); }
-    .ol-attribution { font-size: .62rem !important; }
-    :root[data-theme="dark"] .ol-attribution { background: rgba(0, 0, 0, .5) !important; }
-    :root[data-theme="dark"] .ol-attribution a { color: #94a3b8 !important; }
+    #map { position: absolute; inset: 0; background: var(--bg-0); overflow: hidden; touch-action: none; user-select: none; }
+    .offline-map { width: 100%; height: 100%; display: block; cursor: grab; }
+    .offline-map.dragging { cursor: grabbing; }
+    .map-grid line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .map-grid text { fill: var(--fg-3); font-size: 10px; font-family: var(--mono); }
+    .map-island { fill: var(--bg-2); stroke: var(--line-strong); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+    .map-island-shadow { fill: rgba(0, 0, 0, .28); }
+    .map-island.style-clean { fill: var(--bg-1); stroke: var(--line-strong); }
+    .map-island.style-grid { fill: var(--bg-2); stroke: var(--accent); stroke-opacity: .45; }
+    .map-marker { cursor: pointer; }
+    .map-marker text { font-size: 11px; font-weight: 700; paint-order: stroke; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+    .map-pulse { fill: none; stroke: var(--red); stroke-width: 2; pointer-events: none; transform-box: fill-box; transform-origin: center; animation: svgPulse 1.8s ease-out infinite; }
+    .map-pulse.p2 { animation-delay: .9s; }
+    @keyframes svgPulse {
+      0% { transform: scale(.6); opacity: .95; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+    .map-note {
+      position: absolute; bottom: .7rem; right: .7rem; z-index: 10;
+      background: var(--bg-1); border: 1px solid var(--line); border-radius: 6px;
+      padding: .2rem .5rem; font-size: .64rem; color: var(--fg-3);
+    }
 
     .map-tools { position: absolute; top: .7rem; left: .7rem; display: flex; flex-direction: column; gap: .4rem; z-index: 10; }
     .map-tools .icon-btn { background: var(--bg-1); box-shadow: var(--shadow); }
@@ -394,14 +428,15 @@
     .feed-head h2 { margin: 0; font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); }
     .feed-body { flex: 1; overflow-y: auto; padding: .25rem .5rem .5rem; }
     .ev {
-      display: grid; grid-template-columns: 4.4rem auto minmax(0, 1fr) auto;
-      gap: .6rem; align-items: baseline;
-      padding: .3rem .5rem; border-radius: 7px; font-size: .78rem; cursor: pointer;
+      display: grid; grid-template-columns: 4.4rem auto minmax(6.5rem, auto) minmax(0, 1fr) auto;
+      gap: .55rem; align-items: center;
+      padding: .34rem .5rem; border-radius: 7px; font-size: .78rem; cursor: pointer;
     }
     .ev:hover { background: var(--bg-2); }
-    .ev .ev-t { font-family: var(--mono); font-size: .72rem; color: var(--fg-3); }
+    .ev .ev-t { font-family: var(--mono); font-size: .72rem; color: var(--fg-3); white-space: nowrap; }
     .ev .ev-cam { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ev .ev-msg { color: var(--fg-2); font-size: .74rem; }
+    .ev .ev-msg { color: var(--fg-1); font-size: .74rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ev .ev-ack { justify-self: end; white-space: nowrap; }
     .ev.lv-red { background: linear-gradient(90deg, var(--red-dim), transparent 60%); }
     .ev.lv-yellow { background: linear-gradient(90deg, var(--yellow-dim), transparent 60%); }
     .arrow { font-family: var(--mono); font-weight: 700; }
@@ -673,15 +708,35 @@
       .conn { padding: .25rem .5rem; font-size: .66rem; }
       .conn span:not(.dot) { display: none; }
 
+      .mobile-summary {
+        display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+        padding: .32rem .7rem; background: var(--bg-2); border-bottom: 1px solid var(--line);
+        font-size: .7rem; color: var(--fg-1); flex: 0 0 auto; flex-wrap: wrap;
+      }
+      .mobile-summary .ms-left { display: flex; align-items: center; gap: .45rem; }
+      .mobile-summary .ms-right { display: flex; align-items: center; gap: .4rem; font-family: var(--mono); color: var(--fg-2); }
+
       /* Touch targets and legibility. */
-      .q-row { grid-template-columns: 3px 5.2rem minmax(0, 1fr) auto; padding: .6rem .5rem .6rem .35rem; }
-      .q-thumb { width: 5.2rem; height: 3.3rem; }
-      .q-name { font-size: .92rem; }
+      .q-row { grid-template-columns: 3px 4.8rem minmax(0, 1fr) auto; padding: .6rem .5rem .6rem .35rem; }
+      .q-thumb { width: 4.8rem; height: 3.1rem; }
+      .q-name { font-size: .9rem; }
+      .ev {
+        grid-template-columns: auto auto minmax(0, 1fr);
+        grid-template-areas: "t ico cam" "msg msg ack";
+        gap: .2rem .45rem;
+        padding: .45rem .5rem;
+      }
+      .ev .ev-t { grid-area: t; }
+      .ev .arrow { grid-area: ico; }
+      .ev .ev-cam { grid-area: cam; }
+      .ev .ev-msg { grid-area: msg; white-space: normal; }
+      .ev .ev-ack { grid-area: ack; }
       .act, .mini-btn, .search { min-height: 2.8rem; }
       .reason { min-height: 2.9rem; }
       .sec-head { padding: .6rem .55rem; }
-      .feed { --feed-h: 9rem; }
+      .feed { --feed-h: 10.5rem; }
       .map-legend { display: none; }
+      .map-note { display: none; }
       .toasts { width: auto; left: .6rem; right: .6rem; top: calc(var(--header-h) + .4rem); }
       .banner { left: .6rem; right: .6rem; transform: none; text-align: center; font-size: .74rem; }
       .popover { left: .6rem; right: .6rem; width: auto; max-height: 76vh; overflow-y: auto; }
@@ -705,9 +760,15 @@
         <h1>土石流監測值班台</h1>
         <p>Debris Flow Ops Console</p>
       </div>
+      <span class="demo-chip hidden" id="demo-chip">示範資料</span>
     </div>
 
     <div class="kpis" id="kpis">
+      <button class="kpi total" data-filter="all" aria-pressed="false" title="顯示全部測站">
+        <span class="k-icon">◎</span>
+        <span><span class="k-num" id="kpi-total">0</span></span>
+        <span class="k-lab">總數<br>測站</span>
+      </button>
       <button class="kpi red" data-filter="red" aria-pressed="false">
         <span class="k-icon">▲</span>
         <span><span class="k-num" id="kpi-red">0</span></span>
@@ -734,7 +795,11 @@
       <div class="conn ok" id="conn"><span class="dot"></span><span id="conn-txt">連線正常</span></div>
       <div class="clock">
         <div class="c-time" id="clock">--:--:--</div>
-        <div class="c-sub" id="data-age">尚未取得資料</div>
+        <div class="c-sub" style="display:flex;align-items:center;justify-content:flex-end;gap:.35rem">
+          <span class="fresh-pill" id="freshness">無資料</span>
+          <span id="last-inf-time" class="mono">--:--:--</span>
+          <span id="data-age">尚未取得資料</span>
+        </div>
       </div>
       <div class="tabs" id="tabs">
         <button class="tab active" data-mode="console">監控台</button>
@@ -746,6 +811,18 @@
       <button class="icon-btn" id="btn-full" title="全螢幕 (F)">⛶</button>
     </div>
   </header>
+
+  <!-- Mobile summary strip: keeps total count, last inference time and freshness legible on narrow screens. -->
+  <div class="mobile-summary" id="mobile-summary">
+    <div class="ms-left">
+      <span class="fresh-pill" id="m-freshness">無資料</span>
+      <span>總數 <strong class="mono" id="m-total">0</strong></span>
+    </div>
+    <div class="ms-right">
+      <span id="m-last-inf">最後推論 --:--:--</span>
+      <span id="m-data-age">尚未取得資料</span>
+    </div>
+  </div>
 
   <!-- ===================== SETTINGS ===================== -->
   <div class="popover hidden" id="settings">
@@ -763,9 +840,9 @@
       </div>
     </div>
     <div class="set-row">
-      <label>底圖</label>
+      <label>地圖樣式<span class="hint">離線向量底圖</span></label>
       <div class="seg" id="seg-base">
-        <button data-v="dark">深色</button><button data-v="street">街道</button><button data-v="sat">影像</button>
+        <button data-v="dark">標準</button><button data-v="clean">簡潔</button><button data-v="grid">網格</button>
       </div>
     </div>
     <div class="set-row">
@@ -827,9 +904,12 @@
         <div id="map"></div>
         <div class="map-tools">
           <button class="icon-btn" id="btn-fit" title="回到全島">🗺</button>
+          <button class="icon-btn" id="btn-zoom-in" title="放大">＋</button>
+          <button class="icon-btn" id="btn-zoom-out" title="縮小">－</button>
           <button class="icon-btn" id="btn-next-alert" title="跳到下一個警報 (N)">⚑</button>
           <button class="icon-btn" id="btn-labels" title="顯示／隱藏站名">🏷</button>
         </div>
+        <div class="map-note">離線 SVG 台灣測站分布圖</div>
         <div class="map-legend">
           <div class="lg-title">圖例</div>
           <div class="lg-item"><span class="lg-dot" style="background:var(--red)"></span>紅燈：偵測到土石流</div>
@@ -962,11 +1042,10 @@
     // and the board says so once instead of raising 63 separate faults.
     const SYSTEM_DOWN_RATIO = 0.9;
 
-    const BASEMAPS = {
-      dark: { url: 'https://{a-c}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attr: '© OpenStreetMap © CARTO' },
-      street: { url: 'https://{a-c}.basemaps.cartocdn.com/voyager/{z}/{x}/{y}{r}.png', attr: '© OpenStreetMap © CARTO' },
-      sat: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: '© Esri' }
-    };
+    const FRESH_OK_SEC = 300;        // <= 5 min: fresh
+    const FRESH_EXPIRED_SEC = 1800;  // > 30 min: expired (aligned with Prometheus DebrisFlowInferenceStale)
+
+    const MAP_STYLES = ['dark', 'clean', 'grid'];
 
     const DEFAULTS = {
       zoom: 'md', theme: 'dark', base: 'dark',
@@ -997,14 +1076,14 @@
       series: new Map(),        // name -> [{t, prop, conf, alert}] from /api/metrics
       kpiFilter: null,
       lastGood: null,           // timestamp of last successful poll
-      failures: 0,
+      pollFails: 0,
       frame: { seq: [], idx: 0, playing: true },
       chartVis: Object.fromEntries(LABELS.map(l => [l, true])),
       showLabels: cfg.labels
     };
     const MAX_EVENTS = 200;
 
-    let map, camLayer, camSource, baseLayer, pulses = new Map();
+    let map;
     let pollTimer = null, frameTimer = null, audioCtx = null;
 
     /* ==========================================================
@@ -1033,6 +1112,20 @@
     }
     function fmtClock(d) {
       return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+    }
+    function fmtFullTs(d) {
+      if (!d) return '—';
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${fmtClock(d)}`;
+    }
+    function formatClasses(vm) {
+      const p = vm.prop || {};
+      const items = LABELS
+        .map(k => ({ k, label: LABEL_TW[k], v: +p[k] || 0 }))
+        .filter(x => x.v > 0)
+        .sort((a, b) => b.v - a.v);
+      if (!items.length) return vm.raw ? '無偵測物件' : '無資料';
+      return items.slice(0, 2).map(x => `${x.label} ${(x.v * 100).toFixed(1)}%`).join(' · ');
     }
     function fmtAge(sec) {
       if (sec == null) return '—';
@@ -1147,6 +1240,8 @@
         el('span', null, '本頁測站名稱、位置與影像皆為虛構，僅供介面展示，不代表任何真實地點的狀況。')
       );
       document.body.insertBefore(b, document.body.firstChild);
+      const chip = $('#demo-chip');
+      if (chip) chip.classList.remove('hidden');
     }
 
     /* ==========================================================
@@ -1252,7 +1347,7 @@
         kind: 'alert', historic: true
       })).filter(e => !isNaN(e.ts));
       S.events = seeded.concat(S.events).slice(0, MAX_EVENTS);
-      feedRendered = -1;
+      feedRendered = '';
     }
 
     // Turns raw status + metadata into one view model per camera, and folds
@@ -1484,124 +1579,247 @@
     }
 
     /* ==========================================================
-       6. Map
+       6. Map (zero-dependency offline SVG Taiwan map)
        ========================================================== */
-    function initMap() {
-      baseLayer = new ol.layer.Tile({
-        source: new ol.source.XYZ({ url: BASEMAPS[cfg.base].url, attributions: BASEMAPS[cfg.base].attr })
-      });
-      camSource = new ol.source.Vector();
-      camLayer = new ol.layer.Vector({ source: camSource });
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    // Simplified Taiwan main island coastline [lon, lat] for offline plotting.
+    const TAIWAN_OUTLINE = [
+      [121.52, 25.29], [121.68, 25.21], [121.92, 25.13], [122.00, 25.01],
+      [121.85, 24.94], [121.83, 24.67], [121.88, 24.53], [121.74, 24.31],
+      [121.64, 24.13], [121.62, 23.96], [121.56, 23.72], [121.49, 23.43],
+      [121.37, 23.13], [121.21, 22.88], [121.02, 22.64], [120.90, 22.40],
+      [120.89, 22.14], [120.85, 21.90], [120.71, 21.93], [120.68, 22.19],
+      [120.58, 22.41], [120.41, 22.49], [120.26, 22.64], [120.17, 22.85],
+      [120.08, 23.02], [120.05, 23.22], [120.13, 23.49], [120.18, 23.76],
+      [120.29, 23.99], [120.46, 24.21], [120.62, 24.44], [120.76, 24.66],
+      [120.90, 24.85], [121.04, 25.03], [121.25, 25.11], [121.40, 25.19]
+    ];
+    const MAP_LON_REF = 120.95;
+    const MAP_COS_LAT = Math.cos(23.7 * Math.PI / 180);
+    const MAP_SCALE = 150; // base SVG units per degree lat
 
-      map = new ol.Map({
-        target: 'map',
-        layers: [baseLayer, camLayer],
-        view: new ol.View({ center: ol.proj.fromLonLat([120.9, 23.7]), zoom: 7.4 }),
-        controls: ol.control.defaults.defaults({ rotate: false })
-      });
-
-      for (const [name, m] of S.byName) {
-        if (isNaN(m.lon) || isNaN(m.lat)) continue;
-        const f = new ol.Feature({ geometry: new ol.geom.Point(ol.proj.fromLonLat([m.lon, m.lat])), camName: name });
-        f.setStyle(markerStyle('unknown', 'nodata', false, name));
-        camSource.addFeature(f);
-        m.feature = f;
-      }
-
-      map.on('click', e => {
-        const f = map.forEachFeatureAtPixel(e.pixel, x => x, { hitTolerance: 6 });
-        if (f) select(f.get('camName'));
-      });
-      map.on('pointermove', e => {
-        const hit = map.hasFeatureAtPixel(e.pixel, { hitTolerance: 6 });
-        map.getTargetElement().style.cursor = hit ? 'pointer' : '';
-      });
-
-      // The container can still measure 0 when the map is constructed (fonts
-      // settling, a restored wall layout, a background tab). Re-measure on the
-      // next frame so the view is never stuck at zero size.
-      requestAnimationFrame(() => { map.updateSize(); fitAll(); });
-      fitAll();
+    function projXY(lon, lat) {
+      return [
+        (lon - MAP_LON_REF) * MAP_COS_LAT * MAP_SCALE,
+        -(lat - 23.7) * MAP_SCALE
+      ];
     }
 
-    const styleCache = new Map();
-    function markerStyle(alert, link, selected, name) {
-      const showLabel = S.showLabels && (alert === 'red' || alert === 'yellow' || link === 'nodata' || link === 'fail' || selected);
-      const key = [alert, link, selected, showLabel ? name : ''].join('|');
-      if (styleCache.has(key)) return styleCache.get(key);
+    function svgEl(tag, attrs) {
+      const n = document.createElementNS(SVG_NS, tag);
+      if (attrs) for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      return n;
+    }
 
-      const colors = { red: '#ff4d4f', yellow: '#fbbf24', green: '#22c55e', unknown: '#7c8aa0' };
-      const dead = link === 'nodata' || link === 'fail';
-      const fill = dead ? '#7c8aa0' : (colors[alert] || colors.unknown);
-      const r = alert === 'red' ? 11 : alert === 'yellow' ? 9 : dead ? 8 : 6;
+    const mapState = {
+      svg: null, gGrid: null, gIsland: null, gMarkers: null,
+      islandPath: null, islandShadow: null,
+      cx: 0, cy: 0, zoom: 1, // viewBox centered at (cx, cy)
+      width: 600, height: 600,
+      dragging: false, dragX: 0, dragY: 0, dragCx: 0, dragCy: 0,
+      markerEls: new Map()
+    };
 
-      // z-order is fully determined by the cache key, so sharing one Style
-      // object between identical markers stays correct.
-      const z = selected ? 500 : alert === 'red' ? 400 : alert === 'yellow' ? 300 : dead ? 200 : 100;
+    function applyMapViewBox() {
+      if (!mapState.svg) return;
+      const r = mapState.svg.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        mapState.width = r.width;
+        mapState.height = r.height;
+      }
+      const vw = mapState.width / mapState.zoom;
+      const vh = mapState.height / mapState.zoom;
+      mapState.svg.setAttribute('viewBox', `${mapState.cx - vw / 2} ${mapState.cy - vh / 2} ${vw} ${vh}`);
+    }
 
-      const st = new ol.style.Style({
-        zIndex: z,
-        image: new ol.style.Circle({
-          radius: r,
-          fill: new ol.style.Fill({ color: fill }),
-          stroke: new ol.style.Stroke({
-            color: selected ? '#38bdf8' : 'rgba(255,255,255,.85)',
-            width: selected ? 4 : (dead ? 1.5 : 2),
-            lineDash: dead ? [3, 3] : undefined
-          })
-        }),
-        text: showLabel ? new ol.style.Text({
-          text: name.length > 9 ? name.slice(0, 9) + '…' : name,
-          offsetY: -(r + 10),
-          font: '700 12px "Noto Sans TC", sans-serif',
-          fill: new ol.style.Fill({ color: cfg.theme === 'dark' ? '#f8fafc' : '#0f172a' }),
-          stroke: new ol.style.Stroke({ color: cfg.theme === 'dark' ? 'rgba(0,0,0,.85)' : 'rgba(255,255,255,.9)', width: 3 })
-        }) : undefined
+    function applyMapStyle() {
+      if (!mapState.islandPath || !mapState.gGrid) return;
+      const st = MAP_STYLES.includes(cfg.base) ? cfg.base : 'dark';
+      mapState.islandPath.setAttribute('class', 'map-island style-' + st);
+      mapState.gGrid.style.display = st === 'clean' ? 'none' : '';
+    }
+
+    function initMap() {
+      const host = $('#map');
+      host.textContent = '';
+
+      const svg = svgEl('svg', { class: 'offline-map', role: 'img', 'aria-label': '台灣測站離線地圖' });
+      const gGrid = svgEl('g', { class: 'map-grid' });
+      const gIsland = svgEl('g');
+      const gMarkers = svgEl('g');
+
+      // Lat/Lon graticule
+      for (let lon = 119.5; lon <= 122.5; lon += 0.5) {
+        const [x, y0] = projXY(lon, 21.5);
+        const [, y1] = projXY(lon, 25.6);
+        gGrid.appendChild(svgEl('line', { x1: x, y1: y0, x2: x, y2: y1 }));
+        if (Math.abs(lon - Math.round(lon)) < 0.01) {
+          const t = svgEl('text', { x: x + 3, y: y1 + 12 });
+          t.textContent = lon.toFixed(0) + '°E';
+          gGrid.appendChild(t);
+        }
+      }
+      for (let lat = 22.0; lat <= 25.5; lat += 0.5) {
+        const [x0, y] = projXY(119.5, lat);
+        const [x1] = projXY(122.5, lat);
+        gGrid.appendChild(svgEl('line', { x1: x0, y1: y, x2: x1, y2: y }));
+        if (Math.abs(lat - Math.round(lat)) < 0.01) {
+          const t = svgEl('text', { x: x0 + 4, y: y - 3 });
+          t.textContent = lat.toFixed(0) + '°N';
+          gGrid.appendChild(t);
+        }
+      }
+
+      // Taiwan outline polygon
+      const pts = TAIWAN_OUTLINE.map(([lo, la]) => projXY(lo, la).map(v => v.toFixed(2)).join(',')).join(' ');
+      const shadow = svgEl('polygon', { points: pts, class: 'map-island-shadow', transform: 'translate(3,4)' });
+      const island = svgEl('polygon', { points: pts, class: 'map-island' });
+      gIsland.append(shadow, island);
+
+      svg.append(gGrid, gIsland, gMarkers);
+      host.appendChild(svg);
+
+      mapState.svg = svg;
+      mapState.gGrid = gGrid;
+      mapState.gIsland = gIsland;
+      mapState.gMarkers = gMarkers;
+      mapState.islandPath = island;
+      mapState.islandShadow = shadow;
+
+      // Compat facade so existing resize/tab code calls map.updateSize() cleanly
+      map = {
+        updateSize: () => { applyMapViewBox(); },
+        getView: () => ({ getZoom: () => mapState.zoom })
+      };
+
+      // Pan (pointer events work on both mouse and touch)
+      svg.addEventListener('pointerdown', e => {
+        if (e.target.closest('.map-marker')) return;
+        mapState.dragging = true;
+        mapState.dragX = e.clientX;
+        mapState.dragY = e.clientY;
+        mapState.dragCx = mapState.cx;
+        mapState.dragCy = mapState.cy;
+        svg.classList.add('dragging');
+        svg.setPointerCapture(e.pointerId);
       });
-      styleCache.set(key, st);
-      return st;
+      svg.addEventListener('pointermove', e => {
+        if (!mapState.dragging) return;
+        const dx = (e.clientX - mapState.dragX) / mapState.zoom;
+        const dy = (e.clientY - mapState.dragY) / mapState.zoom;
+        mapState.cx = mapState.dragCx - dx;
+        mapState.cy = mapState.dragCy - dy;
+        applyMapViewBox();
+      });
+      const endDrag = () => { mapState.dragging = false; svg.classList.remove('dragging'); };
+      svg.addEventListener('pointerup', endDrag);
+      svg.addEventListener('pointercancel', endDrag);
+
+      // Wheel zoom
+      svg.addEventListener('wheel', e => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+        zoomMapBy(factor);
+      }, { passive: false });
+
+      applyMapStyle();
+      requestAnimationFrame(() => { applyMapViewBox(); fitAll(); });
+    }
+
+    function zoomMapBy(factor) {
+      mapState.zoom = Math.max(0.5, Math.min(18, mapState.zoom * factor));
+      applyMapViewBox();
     }
 
     function updateMap() {
-      for (const vm of S.view) {
-        const f = vm.meta.feature;
-        if (!f) continue;
-        f.setStyle(markerStyle(vm.alert, vm.link, S.selected === vm.name, vm.name));
-      }
-      syncPulses();
-    }
+      if (!mapState.gMarkers) return;
+      const g = mapState.gMarkers;
+      g.textContent = '';
+      mapState.markerEls.clear();
 
-    function syncPulses() {
-      // Only a live, unhandled red pulses. A latched red from this morning
-      // that keeps flashing all day is how a warning stops being a warning.
-      const want = new Set(S.view
-        .filter(v => v.alert === 'red' && v.redLive && !v.acked && !v.cleared && v.meta.feature)
-        .map(v => v.name));
-      for (const [name, ov] of pulses) {
-        if (!want.has(name)) { map.removeOverlay(ov); pulses.delete(name); }
-      }
-      for (const name of want) {
-        if (pulses.has(name)) continue;
-        const m = S.byName.get(name);
-        const ov = new ol.Overlay({
-          element: el('div', 'pulse'),
-          position: ol.proj.fromLonLat([m.lon, m.lat]),
-          stopEvent: false
+      const colors = { red: '#ff6b6d', yellow: '#fbbf24', green: '#4ade80', unknown: '#9aa8bc' };
+      const dark = cfg.theme === 'dark';
+      const ordered = S.view.slice().sort((a, b) => {
+        const score = v => (S.selected === v.name ? 5 : v.alert === 'red' ? 4 : v.alert === 'yellow' ? 3 : (v.link === 'nodata' || v.link === 'fail') ? 2 : 1);
+        return score(a) - score(b);
+      });
+
+      for (const vm of ordered) {
+        const m = vm.meta;
+        if (!m || isNaN(m.lon) || isNaN(m.lat)) continue;
+        const [x, y] = projXY(m.lon, m.lat);
+        const dead = vm.link === 'nodata' || vm.link === 'fail';
+        const selected = S.selected === vm.name;
+        const fill = dead ? colors.unknown : (colors[vm.alert] || colors.unknown);
+        const r = (vm.alert === 'red' ? 9 : vm.alert === 'yellow' ? 7.5 : dead ? 6.5 : 5.5) / Math.pow(mapState.zoom, 0.35);
+
+        const grp = svgEl('g', { class: 'map-marker', transform: `translate(${x.toFixed(2)},${y.toFixed(2)})` });
+        const title = svgEl('title');
+        title.textContent = `${vm.name}｜${ALERT_TW[vm.alert]}｜${formatClasses(vm)}`;
+        grp.appendChild(title);
+
+        // Pulsing halo only for live, unacknowledged, uncleared reds
+        if (vm.alert === 'red' && vm.redLive && !vm.acked && !vm.cleared) {
+          grp.appendChild(svgEl('circle', { r: (r * 1.15).toFixed(2), class: 'map-pulse' }));
+          grp.appendChild(svgEl('circle', { r: (r * 1.15).toFixed(2), class: 'map-pulse p2' }));
+        }
+
+        const c = svgEl('circle', {
+          r: r.toFixed(2),
+          fill,
+          stroke: selected ? '#38bdf8' : (dark ? 'rgba(255,255,255,.9)' : 'rgba(15,23,42,.85)'),
+          'stroke-width': selected ? 3 : 1.5,
+          'vector-effect': 'non-scaling-stroke'
         });
-        map.addOverlay(ov);
-        pulses.set(name, ov);
+        if (dead) c.setAttribute('stroke-dasharray', '3,2');
+        grp.appendChild(c);
+
+        const showLabel = S.showLabels && (vm.alert === 'red' || vm.alert === 'yellow' || dead || selected);
+        if (showLabel) {
+          const shortName = vm.name.length > 9 ? vm.name.slice(0, 9) + '…' : vm.name;
+          const t = svgEl('text', {
+            y: (-(r + 6)).toFixed(2),
+            'text-anchor': 'middle',
+            fill: dark ? '#f8fafc' : '#0f172a',
+            stroke: dark ? 'rgba(11,14,19,.92)' : 'rgba(255,255,255,.95)'
+          });
+          t.textContent = shortName;
+          grp.appendChild(t);
+        }
+
+        grp.addEventListener('click', e => { e.stopPropagation(); select(vm.name); });
+        g.appendChild(grp);
+        mapState.markerEls.set(vm.name, grp);
       }
     }
 
     function fitAll() {
-      const ext = camSource.getExtent();
-      if (ext && !ol.extent.isEmpty(ext)) map.getView().fit(ext, { padding: [60, 60, 60, 60], duration: 600, maxZoom: 12 });
+      const xs = [], ys = [];
+      for (const [lo, la] of TAIWAN_OUTLINE) { const [x, y] = projXY(lo, la); xs.push(x); ys.push(y); }
+      for (const m of S.byName.values()) {
+        if (!isNaN(m.lon) && !isNaN(m.lat)) { const [x, y] = projXY(m.lon, m.lat); xs.push(x); ys.push(y); }
+      }
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      mapState.cx = (minX + maxX) / 2;
+      mapState.cy = (minY + maxY) / 2;
+      const bw = Math.max(100, (maxX - minX) * 1.32);
+      const bh = Math.max(100, (maxY - minY) * 1.18);
+      applyMapViewBox();
+      mapState.zoom = Math.max(0.5, Math.min(4, Math.min(mapState.width / bw, mapState.height / bh)));
+      applyMapViewBox();
+      updateMap();
     }
 
     function flyTo(name, zoom) {
       const m = S.byName.get(name);
-      if (!m || isNaN(m.lon)) return;
-      map.getView().animate({ center: ol.proj.fromLonLat([m.lon, m.lat]), zoom: zoom || 13, duration: 700 });
+      if (!m || isNaN(m.lon) || isNaN(m.lat)) return;
+      const [x, y] = projXY(m.lon, m.lat);
+      mapState.cx = x;
+      mapState.cy = y;
+      mapState.zoom = Math.max(1.5, Math.min(6, zoom ? zoom / 4 : 2.5));
+      applyMapViewBox();
+      updateMap();
     }
 
     /* ==========================================================
@@ -1628,6 +1846,8 @@
         else if (v.alert === 'yellow') c.yellow++;
         else c.green++;
       }
+      $('#kpi-total').textContent = S.view.length;
+      if ($('#m-total')) $('#m-total').textContent = S.view.length;
       $('#kpi-red').textContent = c.red;
       $('#kpi-yellow').textContent = c.yellow;
       $('#kpi-offline').textContent = c.fault;
@@ -1661,7 +1881,30 @@
 
       const ages = S.view.map(v => v.ageSec).filter(a => a != null);
       const freshest = ages.length ? Math.min(...ages) : null;
-      $('#data-age').textContent = freshest == null ? '尚無影像資料' : '最新影像 ' + fmtAge(freshest);
+      const latestTs = S.view.map(v => v.ts).filter(Boolean).sort((a, b) => b - a)[0] || null;
+      const infLabel = latestTs ? fmtClock(latestTs) : '--:--:--';
+      const ageLabel = freshest == null ? '尚無影像資料' : fmtAge(freshest);
+
+      // Freshness state aligned with Prometheus DebrisFlowInferenceStale (1800s = 30m)
+      let freshCls = '', freshTxt = '無資料';
+      if (freshest != null) {
+        if (freshest <= FRESH_OK_SEC) { freshCls = 'fresh'; freshTxt = '資料即時'; }
+        else if (freshest <= FRESH_EXPIRED_SEC) { freshCls = 'stale'; freshTxt = '資料稍舊'; }
+        else { freshCls = 'expired'; freshTxt = '超過 30 分未更新'; }
+      }
+
+      const fPill = $('#freshness');
+      if (fPill) { fPill.className = 'fresh-pill ' + freshCls; fPill.textContent = freshTxt; }
+      const infEl = $('#last-inf-time');
+      if (infEl) { infEl.textContent = infLabel; infEl.title = latestTs ? '最後推論時間：' + fmtFullTs(latestTs) : '尚無推論時間'; }
+      $('#data-age').textContent = ageLabel;
+
+      const mfPill = $('#m-freshness');
+      if (mfPill) { mfPill.className = 'fresh-pill ' + freshCls; mfPill.textContent = freshTxt; }
+      const mInf = $('#m-last-inf');
+      if (mInf) mInf.textContent = '推論 ' + infLabel;
+      const mAge = $('#m-data-age');
+      if (mAge) mAge.textContent = ageLabel;
 
       // Two different failures, two different messages. "Cannot reach the
       // server" is the viewer's problem; "the detector is not running" is the
@@ -1778,12 +2021,13 @@
         row.innerHTML =
           '<div class="q-bar"></div>' +
           '<div class="q-thumb"><div class="ph">📷</div><img alt="" loading="lazy"></div>' +
-          '<div class="q-main"><div class="q-name"></div><div class="q-meta"></div><div class="q-reason"></div></div>' +
+          '<div class="q-main"><div class="q-name"></div><div class="q-meta"></div><div class="q-cls"></div><div class="q-reason"></div></div>' +
           '<div class="q-right"></div>';
         row._img = row.querySelector('img');
         row._ph = row.querySelector('.ph');
         row._name = row.querySelector('.q-name');
         row._meta = row.querySelector('.q-meta');
+        row._cls = row.querySelector('.q-cls');
         row._reason = row.querySelector('.q-reason');
         row._right = row.querySelector('.q-right');
         row._name.textContent = vm.name;
@@ -1795,6 +2039,7 @@
 
       row.className = 'q-row a-' + vm.alert + (S.selected === vm.name ? ' sel' : '');
       row._meta.textContent = `${vm.meta.county}${vm.meta.district}`;
+      row._cls.textContent = formatClasses(vm);
       if (vm.reason) { row._reason.textContent = '⚠ ' + vm.reason; row._reason.style.display = ''; }
       else row._reason.style.display = 'none';
 
@@ -1818,26 +2063,43 @@
       else if (vm.acked) row._right.appendChild(el('span', 'badge ack', '✓ 已確認'));
 
       const age = el('span', 'q-age' + (vm.link === 'nodata' || vm.link === 'fail' ? ' offline' : vm.link === 'slow' ? ' stale' : ''), fmtAge(vm.ageSec));
+      if (vm.ts) age.title = '更新時間：' + fmtFullTs(vm.ts);
       row._right.appendChild(age);
+      if (vm.ts) row._right.appendChild(el('span', 'q-time', fmtClock(vm.ts)));
       return row;
     }
 
-    let feedRendered = -1;
+    let feedRendered = '';
     function renderFeed() {
       const body = $('#feed-body');
       $('#ev-count').textContent = S.events.length;
+      const ackSig = [...S.acks.entries()].map(([k, v]) => `${k}:${v.action}:${v.eventKey}:${v.by}`).sort().join('|');
+      const sig = `${S.events.length}#${S.events[0]?.ts?.getTime?.() || 0}#${ackSig}`;
       // Rebuilding an unchanged feed on every poll would throw away the
       // operator's scroll position while they are reading it.
-      if (!S.events.length || S.events.length === feedRendered) return;
-      feedRendered = S.events.length;
+      if (!S.events.length || sig === feedRendered) return;
+      feedRendered = sig;
       body.textContent = '';
       for (const ev of S.events) {
+        const vm = S.viewByName.get(ev.cam);
         const row = el('div', 'ev lv-' + (ev.level === 'red' ? 'red' : ev.level === 'yellow' ? 'yellow' : 'none'));
+        const ackBadge = el('span', 'ev-ack');
+        if (vm && vm.cleared) {
+          ackBadge.className = 'ev-ack badge ack';
+          ackBadge.textContent = '⊘ 已解除' + (vm.ackRec?.by ? `（${vm.ackRec.by}）` : '');
+        } else if (vm && vm.acked) {
+          ackBadge.className = 'ev-ack badge ack';
+          ackBadge.textContent = '✓ 已確認' + (vm.ackRec?.by ? `（${vm.ackRec.by}）` : '');
+        } else if (ev.kind === 'alert' && (ev.level === 'red' || ev.level === 'yellow')) {
+          ackBadge.className = 'ev-ack badge ' + (ev.level === 'red' ? 'unack' : 'yellow');
+          ackBadge.textContent = '未確認';
+        }
         row.append(
           el('span', 'ev-t', fmtClock(ev.ts)),
           el('span', 'arrow', ALERT_ICON[ev.level] || '·'),
-          (() => { const c = el('span', 'ev-cam', ev.cam); return c; })(),
-          el('span', 'ev-msg', ev.msg)
+          el('span', 'ev-cam', ev.cam),
+          el('span', 'ev-msg', ev.msg),
+          ackBadge
         );
         row.onclick = () => select(ev.cam);
         body.appendChild(row);
@@ -2236,7 +2498,7 @@
       const w = W - PL - PR, h = H - PT - PB;
 
       // Axes
-      ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.font = '10px "JetBrains Mono", monospace'; ctx.fillStyle = fg3;
+      ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.font = '10px ui-monospace, Menlo, Consolas, monospace'; ctx.fillStyle = fg3;
       for (let i = 0; i <= 4; i++) {
         const y = PT + h * i / 4;
         ctx.beginPath(); ctx.moveTo(PL, y); ctx.lineTo(PL + w, y); ctx.stroke();
@@ -2328,7 +2590,7 @@
       t._lv.className = 'badge t-lv ' + (vm.alert === 'unknown' ? 'gray' : vm.alert);
       t._lv.textContent = ALERT_ICON[vm.alert] + ' ' + vm.alert.toUpperCase();
       t._age.textContent = fmtAge(vm.ageSec);
-      t._sub.textContent = `${vm.meta.county}${vm.meta.district}` + (vm.link !== 'live' ? `・${LINK_TW[vm.link]}` : '') + (vm.reason ? `・${vm.reason}` : '');
+      t._sub.textContent = `${vm.meta.county}${vm.meta.district} · ${formatClasses(vm)}` + (vm.link !== 'live' ? ` · ${LINK_TW[vm.link]}` : '');
       return t;
     }
 
@@ -2342,7 +2604,7 @@
       const app = $('#app');
       app.dataset.mtab = tab;
       document.querySelectorAll('.mtab').forEach(b => b.classList.toggle('active', b.dataset.mtab === tab));
-      if (tab === 'map') setTimeout(() => map.updateSize(), 60);
+      if (tab === 'map') setTimeout(() => { if (map) { map.updateSize(); if (!mapState.fittedMobile) { mapState.fittedMobile = true; fitAll(); } } }, 60);
       if (tab === 'detail') {
         const vm = S.selected && S.viewByName.get(S.selected);
         if (vm) setTimeout(() => drawChart(vm), 60);
@@ -2431,7 +2693,7 @@
       $('#kpis').onclick = e => {
         const b = e.target.closest('.kpi'); if (!b) return;
         const f = b.dataset.filter;
-        S.kpiFilter = S.kpiFilter === f ? null : f;
+        S.kpiFilter = (f === 'all' || S.kpiFilter === f) ? null : f;
         document.querySelectorAll('.kpi').forEach(k => k.setAttribute('aria-pressed', String(k.dataset.filter === S.kpiFilter)));
         renderQueue(); renderWall();
       };
@@ -2443,11 +2705,14 @@
 
       // Map tools
       $('#btn-fit').onclick = fitAll;
+      $('#btn-zoom-in').onclick = () => zoomMapBy(1.3);
+      $('#btn-zoom-out').onclick = () => zoomMapBy(1 / 1.3);
       $('#btn-labels').onclick = () => {
         S.showLabels = !S.showLabels; cfg.labels = S.showLabels; saveCfg();
-        styleCache.clear(); syncControls(); updateMap();
+        syncControls(); updateMap();
       };
-      $('#btn-next-alert').onclick = jumpNextAlert;
+      const btn = $('#btn-next-alert');
+      if (btn) btn.onclick = jumpNextAlert;
 
       // Feed
       $('#btn-feed').onclick = () => {
@@ -2457,7 +2722,7 @@
       };
       $('#btn-clear-ev').onclick = () => {
         S.events = [];
-        feedRendered = -1;
+        feedRendered = '';
         const b = $('#feed-body');
         b.textContent = '';
         const e = el('div', 'empty'); e.style.padding = '1rem';
@@ -2489,11 +2754,11 @@
 
       // Settings
       $('#seg-zoom').onclick = e => { const b = e.target.closest('button'); if (!b) return; cfg.zoom = b.dataset.v; saveCfg(); syncControls(); setTimeout(() => { map.updateSize(); const vm = S.selected && S.viewByName.get(S.selected); if (vm) drawChart(vm); }, 80); };
-      $('#seg-theme').onclick = e => { const b = e.target.closest('button'); if (!b) return; cfg.theme = b.dataset.v; saveCfg(); styleCache.clear(); syncControls(); updateMap(); const vm = S.selected && S.viewByName.get(S.selected); if (vm) drawChart(vm); };
+      $('#seg-theme').onclick = e => { const b = e.target.closest('button'); if (!b) return; cfg.theme = b.dataset.v; saveCfg(); syncControls(); updateMap(); const vm = S.selected && S.viewByName.get(S.selected); if (vm) drawChart(vm); };
       $('#seg-base').onclick = e => {
         const b = e.target.closest('button'); if (!b) return;
         cfg.base = b.dataset.v; saveCfg(); syncControls();
-        baseLayer.setSource(new ol.source.XYZ({ url: BASEMAPS[cfg.base].url, attributions: BASEMAPS[cfg.base].attr }));
+        applyMapStyle();
       };
       $('#seg-tile').onclick = e => { const b = e.target.closest('button'); if (!b) return; cfg.tile = +b.dataset.v; saveCfg(); syncControls(); };
       $('#sw-raw').onclick = () => { cfg.raw = !cfg.raw; saveCfg(); syncControls(); renderAll(); };
