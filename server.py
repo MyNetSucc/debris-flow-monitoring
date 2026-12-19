@@ -197,7 +197,7 @@ def prometheus_metrics():
 
     return PlainTextResponse(
         "\n".join(lines),
-        media_type="text/plain; version=0.0.4; charset=utf-8",
+        media_type="text/plain; version=0.0.4",
     )
 
 
