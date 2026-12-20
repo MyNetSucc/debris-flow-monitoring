@@ -28,6 +28,8 @@ alert_state.json
 alert_state.json.tmp
 .env
 secrets.env
+# Local Docker Compose override (e.g. host cctv.json bind mount)
+compose.override.yaml
 
 # OS
 Thumbs.db
