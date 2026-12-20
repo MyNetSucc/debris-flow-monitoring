@@ -373,7 +373,9 @@
        ============================================================ */
     .center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-0); }
     .map-wrap { flex: 1 1 auto; position: relative; min-height: 0; }
-    #map { position: absolute; inset: 0; background: var(--bg-0); overflow: hidden; touch-action: none; user-select: none; }
+    .map-layer { position: absolute; inset: 0; background: var(--bg-0); overflow: hidden; touch-action: none; user-select: none; }
+    #map { z-index: 1; font-family: var(--font); }
+    #map-svg { z-index: 1; }
     .offline-map { width: 100%; height: 100%; display: block; cursor: grab; }
     .offline-map.dragging { cursor: grabbing; }
     .map-grid line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -390,22 +392,122 @@
       0% { transform: scale(.6); opacity: .95; }
       100% { transform: scale(2.4); opacity: 0; }
     }
+
+    /* Leaflet overrides & custom layer controls */
+    .leaflet-container { background: var(--bg-0); font-family: var(--font); }
+    .leaflet-control-attribution {
+      background: color-mix(in srgb, var(--bg-1) 88%, transparent) !important;
+      color: var(--fg-2) !important;
+      font-size: .62rem !important;
+      padding: .15rem .45rem !important;
+      border-top-left-radius: 6px;
+      border-top: 1px solid var(--line);
+      border-left: 1px solid var(--line);
+    }
+    .leaflet-control-attribution a { color: var(--accent) !important; text-decoration: none; }
+    .leaflet-control-attribution a:hover { text-decoration: underline; }
+    .leaflet-popup-content-wrapper {
+      background: var(--bg-1); color: var(--fg-0);
+      border: 1px solid var(--line-strong); border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .leaflet-popup-tip { background: var(--bg-1); border: 1px solid var(--line-strong); }
+    .leaflet-popup-content { margin: .65rem .8rem; font-size: .76rem; line-height: 1.5; min-width: 13.5rem; }
+    .leaflet-container a.leaflet-popup-close-button { color: var(--fg-2); padding: .35rem .4rem 0 0; }
+    .leaflet-container a.leaflet-popup-close-button:hover { color: var(--fg-0); }
+
+    .df-label-wrap { pointer-events: none; background: transparent; border: none; }
+    .df-label {
+      position: absolute; left: 0; bottom: 18px; transform: translateX(-50%);
+      white-space: nowrap; font-size: 11px; font-weight: 700; line-height: 1.15;
+      color: #f8fafc;
+      text-shadow: -1px -1px 0 rgba(11, 14, 19, .95), 1px -1px 0 rgba(11, 14, 19, .95),
+                   -1px 1px 0 rgba(11, 14, 19, .95), 1px 1px 0 rgba(11, 14, 19, .95),
+                   0 1px 4px rgba(0, 0, 0, .85);
+      pointer-events: none;
+    }
+    .df-label.sel { color: #7dd3fc; }
+    .df-pulse-icon { background: transparent; border: none; pointer-events: none; }
+    .df-pulse {
+      position: relative; width: 38px; height: 38px; margin: -19px 0 0 -19px;
+      border-radius: 50%; pointer-events: none;
+    }
+    .df-pulse::before, .df-pulse::after {
+      content: ''; position: absolute; inset: 0; border-radius: 50%;
+      border: 2px solid #ef4444; animation: ring 1.8s ease-out infinite;
+    }
+    .df-pulse::after { animation-delay: .9s; }
+
+    .df-popup-head { display: flex; align-items: center; gap: .45rem; margin-bottom: .4rem; padding-right: 1rem; }
+    .df-popup-no { font-family: var(--mono); font-weight: 700; font-size: .84rem; color: var(--fg-0); }
+    .df-popup-risk {
+      font-size: .64rem; font-weight: 700; padding: .1rem .4rem; border-radius: 999px;
+      color: #fff; white-space: nowrap;
+    }
+    .df-popup-grid { display: grid; grid-template-columns: auto 1fr; gap: .18rem .6rem; font-size: .73rem; }
+    .df-popup-grid dt { color: var(--fg-3); }
+    .df-popup-grid dd { margin: 0; color: var(--fg-1); font-weight: 500; }
+    .df-popup-src { margin-top: .45rem; padding-top: .35rem; border-top: 1px solid var(--line); font-size: .63rem; color: var(--fg-3); }
+
+    .map-layer-bar {
+      position: absolute; top: .7rem; right: .7rem; z-index: 660;
+      display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; justify-content: flex-end;
+      max-width: calc(100% - 4.2rem);
+    }
+    .map-layer-bar .seg {
+      background: color-mix(in srgb, var(--bg-1) 92%, transparent);
+      border: 1px solid var(--line); box-shadow: var(--shadow);
+      backdrop-filter: blur(6px);
+    }
+    .map-layer-bar .seg button { padding: .3rem .55rem; font-size: .72rem; }
+    .map-stream-btn {
+      display: inline-flex; align-items: center; gap: .32rem;
+      background: color-mix(in srgb, var(--bg-1) 92%, transparent);
+      border: 1px solid var(--line); border-radius: var(--radius);
+      color: var(--fg-1); font-size: .72rem; font-weight: 600;
+      padding: .34rem .6rem; cursor: pointer; box-shadow: var(--shadow);
+      backdrop-filter: blur(6px); white-space: nowrap;
+    }
+    .map-stream-btn:hover { border-color: var(--line-strong); color: var(--fg-0); }
+    .map-stream-btn.on { border-color: #f59e0b; background: color-mix(in srgb, var(--bg-1) 88%, #f59e0b 12%); color: var(--fg-0); }
+    .map-stream-dot { width: .55rem; height: .18rem; border-radius: 2px; background: #ef4444; display: inline-block; }
+
+    .map-fallback-pill {
+      position: absolute; top: 3.1rem; right: .7rem; z-index: 660;
+      display: inline-flex; align-items: center; gap: .45rem;
+      background: var(--yellow-dim); color: var(--fg-0);
+      border: 1px solid var(--yellow); border-radius: var(--radius);
+      padding: .3rem .55rem; font-size: .7rem; box-shadow: var(--shadow);
+      max-width: calc(100% - 4.2rem);
+    }
+    .map-fallback-pill button {
+      background: var(--bg-1); color: var(--fg-0); border: 1px solid var(--line-strong);
+      border-radius: 6px; padding: .14rem .4rem; font-size: .66rem; cursor: pointer; white-space: nowrap;
+    }
+    .map-fallback-pill button:hover { border-color: var(--accent); }
+
     .map-note {
-      position: absolute; bottom: .7rem; right: .7rem; z-index: 10;
+      position: absolute; bottom: .7rem; right: .7rem; z-index: 660;
       background: var(--bg-1); border: 1px solid var(--line); border-radius: 6px;
       padding: .2rem .5rem; font-size: .64rem; color: var(--fg-3);
     }
 
-    .map-tools { position: absolute; top: .7rem; left: .7rem; display: flex; flex-direction: column; gap: .4rem; z-index: 10; }
+    .map-tools { position: absolute; top: .7rem; left: .7rem; display: flex; flex-direction: column; gap: .4rem; z-index: 660; }
     .map-tools .icon-btn { background: var(--bg-1); box-shadow: var(--shadow); }
     .map-legend {
-      position: absolute; bottom: .7rem; left: .7rem; z-index: 10;
-      background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--radius);
-      padding: .55rem .7rem; box-shadow: var(--shadow); font-size: .72rem;
+      position: absolute; bottom: .7rem; left: .7rem; z-index: 660;
+      background: color-mix(in srgb, var(--bg-1) 92%, transparent);
+      border: 1px solid var(--line); border-radius: var(--radius);
+      padding: .55rem .7rem; box-shadow: var(--shadow); font-size: .7rem;
+      backdrop-filter: blur(6px);
     }
-    .map-legend .lg-title { font-size: .64rem; text-transform: uppercase; letter-spacing: .07em; color: var(--fg-3); margin-bottom: .35rem; }
-    .map-legend .lg-item { display: flex; align-items: center; gap: .45rem; padding: .12rem 0; color: var(--fg-1); }
-    .lg-dot { width: .7rem; height: .7rem; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .8); }
+    .map-legend .lg-title { font-size: .62rem; text-transform: uppercase; letter-spacing: .07em; color: var(--fg-3); margin-bottom: .28rem; }
+    .map-legend .lg-div { height: 1px; background: var(--line); margin: .38rem 0 .32rem; }
+    .map-legend .lg-item { display: flex; align-items: center; gap: .45rem; padding: .1rem 0; color: var(--fg-1); }
+    .map-legend .lg-src { margin-top: .32rem; font-size: .58rem; color: var(--fg-3); line-height: 1.3; }
+    .lg-dot { width: .68rem; height: .68rem; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .85); flex: 0 0 auto; }
+    .lg-line { width: .95rem; height: 0; border-top: 2.5px solid #ef4444; flex: 0 0 auto; }
+    .lg-line.dash { border-top-style: dashed; }
 
     /* Pulsing halo overlay, attached only to cameras currently in red.
        Cheap because reds are few; an OL post-render animation for all
@@ -840,9 +942,9 @@
       </div>
     </div>
     <div class="set-row">
-      <label>地圖樣式<span class="hint">離線向量底圖</span></label>
+      <label>地圖底圖<span class="hint">斷網自動退回離線圖</span></label>
       <div class="seg" id="seg-base">
-        <button data-v="dark">標準</button><button data-v="clean">簡潔</button><button data-v="grid">網格</button>
+        <button data-v="emap">電子地圖</button><button data-v="photo2">正射影像</button><button data-v="svg">離線圖</button>
       </div>
     </div>
     <div class="set-row">
@@ -901,7 +1003,8 @@
     <!-- Map + event feed -->
     <section class="center">
       <div class="map-wrap">
-        <div id="map"></div>
+        <div id="map" class="map-layer"></div>
+        <div id="map-svg" class="map-layer hidden"></div>
         <div class="map-tools">
           <button class="icon-btn" id="btn-fit" title="回到全島">🗺</button>
           <button class="icon-btn" id="btn-zoom-in" title="放大">＋</button>
@@ -909,13 +1012,34 @@
           <button class="icon-btn" id="btn-next-alert" title="跳到下一個警報 (N)">⚑</button>
           <button class="icon-btn" id="btn-labels" title="顯示／隱藏站名">🏷</button>
         </div>
-        <div class="map-note">離線 SVG 台灣測站分布圖</div>
+        <div class="map-layer-bar" id="map-layer-bar">
+          <div class="seg" id="map-base-seg" role="group" aria-label="切換底圖">
+            <button data-v="emap" title="臺灣通用電子地圖 (EMAP)">電子地圖</button>
+            <button data-v="photo2" title="正射影像圖 (PHOTO2)">正射影像</button>
+            <button data-v="svg" title="離線 SVG 台灣地圖">離線</button>
+          </div>
+          <button class="map-stream-btn on" id="btn-streams" title="顯示／隱藏土石流潛勢溪流圖層（115年度）" aria-pressed="true">
+            <span class="map-stream-dot"></span><span id="btn-streams-txt">潛勢溪流</span>
+          </button>
+        </div>
+        <div class="map-fallback-pill hidden" id="map-fallback-pill" role="status">
+          <span id="map-fallback-msg">WMTS 圖磚無法載入，已退回離線 SVG 地圖</span>
+          <button type="button" id="btn-wmts-retry">重試 WMTS</button>
+        </div>
+        <div class="map-note hidden" id="map-note">離線 SVG 台灣測站分布圖 · 潛勢溪流：農村水保署 115年度</div>
         <div class="map-legend">
-          <div class="lg-title">圖例</div>
+          <div class="lg-title">測站燈號</div>
           <div class="lg-item"><span class="lg-dot" style="background:var(--red)"></span>紅燈：偵測到土石流</div>
           <div class="lg-item"><span class="lg-dot" style="background:var(--yellow)"></span>黃燈：濁流／異常徵兆</div>
           <div class="lg-item"><span class="lg-dot" style="background:var(--green)"></span>綠燈：正常</div>
           <div class="lg-item"><span class="lg-dot" style="background:var(--gray);border-style:dashed"></span>灰：停更／離線</div>
+          <div class="lg-div"></div>
+          <div class="lg-title">潛勢溪流風險（115年度）</div>
+          <div class="lg-item"><span class="lg-line" style="border-top-color:#ef4444"></span>高風險</div>
+          <div class="lg-item"><span class="lg-line" style="border-top-color:#f59e0b"></span>中風險</div>
+          <div class="lg-item"><span class="lg-line" style="border-top-color:#3b82f6"></span>低風險</div>
+          <div class="lg-item"><span class="lg-line dash" style="border-top-color:#a855f7"></span>持續觀察</div>
+          <div class="lg-src">底圖：國土測繪中心 WMTS<br>溪流：農村發展及水土保持署</div>
         </div>
       </div>
 
@@ -1045,16 +1169,20 @@
     const FRESH_OK_SEC = 300;        // <= 5 min: fresh
     const FRESH_EXPIRED_SEC = 1800;  // > 30 min: expired (aligned with Prometheus DebrisFlowInferenceStale)
 
-    const MAP_STYLES = ['dark', 'clean', 'grid'];
+    const MAP_BASES = ['emap', 'photo2', 'svg'];
 
     const DEFAULTS = {
-      zoom: 'md', theme: 'dark', base: 'dark',
+      zoom: 'md', theme: 'dark', base: 'emap',
       slowMult: SLOW_MULT, deadMult: DEAD_MULT, pollSec: 5,
       sound: false, notify: false, raw: false,
-      abnormalOnly: true, tile: 15, labels: true
+      abnormalOnly: true, tile: 15, labels: true,
+      streams: true
     };
     const LS = 'dfm.console.v1';
     const cfg = Object.assign({}, DEFAULTS, readLS(LS, {}));
+    // Migrate legacy offline SVG style keys ('dark' | 'clean' | 'grid') to 'emap'.
+    if (!MAP_BASES.includes(cfg.base)) cfg.base = 'emap';
+    if (typeof cfg.streams !== 'boolean') cfg.streams = true;
 
     /* ==========================================================
        2. State
@@ -1579,10 +1707,10 @@
     }
 
     /* ==========================================================
-       6. Map (zero-dependency offline SVG Taiwan map)
+       6. Map (Leaflet + NLSC WMTS + 115年度潛勢溪流, offline SVG fallback)
        ========================================================== */
     const SVG_NS = 'http://www.w3.org/2000/svg';
-    // Simplified Taiwan main island coastline [lon, lat] for offline plotting.
+    // Simplified Taiwan main island coastline [lon, lat] for offline fallback.
     const TAIWAN_OUTLINE = [
       [121.52, 25.29], [121.68, 25.21], [121.92, 25.13], [122.00, 25.01],
       [121.85, 24.94], [121.83, 24.67], [121.88, 24.53], [121.74, 24.31],
@@ -1598,6 +1726,23 @@
     const MAP_COS_LAT = Math.cos(23.7 * Math.PI / 180);
     const MAP_SCALE = 150; // base SVG units per degree lat
 
+    // NLSC WMTS verified via GetCapabilities (GoogleMapsCompatible, image/jpeg)
+    const WMTS_URLS = {
+      emap: 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',
+      photo2: 'https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}'
+    };
+    const NLSC_ATTR =
+      '底圖：© <a href="https://maps.nlsc.gov.tw/" target="_blank" rel="noopener">內政部國土測繪中心</a>' +
+      ' ｜ 潛勢溪流：<a href="https://data.gov.tw/dataset/176524" target="_blank" rel="noopener">農業部農村發展及水土保持署</a>（115年度 · OGDL-Taiwan-1.0）';
+
+    const RISK_STYLE = {
+      '高': { color: '#ef4444', weight: 2.8, opacity: 0.92, badgeBg: '#dc2626', label: '高風險' },
+      '中': { color: '#f59e0b', weight: 2.3, opacity: 0.88, badgeBg: '#d97706', label: '中風險' },
+      '低': { color: '#3b82f6', weight: 2.0, opacity: 0.82, badgeBg: '#2563eb', label: '低風險' },
+      '持續觀察': { color: '#a855f7', weight: 2.0, opacity: 0.85, dashArray: '5, 4', badgeBg: '#7e22ce', label: '持續觀察' }
+    };
+    const DEFAULT_RISK_STYLE = { color: '#64748b', weight: 1.8, opacity: 0.75, badgeBg: '#475569', label: '未分類' };
+
     function projXY(lon, lat) {
       return [
         (lon - MAP_LON_REF) * MAP_COS_LAT * MAP_SCALE,
@@ -1611,14 +1756,90 @@
       return n;
     }
 
+    function assetCandidates(relFromWebGis) {
+      const inWebGis = location.pathname.includes('/web_gis/');
+      return inWebGis
+        ? ['./' + relFromWebGis, '/web_gis/' + relFromWebGis]
+        : ['/web_gis/' + relFromWebGis, './' + relFromWebGis];
+    }
+
+    function loadFirstCss(urls) {
+      return new Promise(resolve => {
+        let i = 0;
+        const tryNext = () => {
+          if (i >= urls.length) { resolve(false); return; }
+          const link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = urls[i++];
+          link.onload = () => resolve(true);
+          link.onerror = () => { link.remove(); tryNext(); };
+          document.head.appendChild(link);
+        };
+        tryNext();
+      });
+    }
+
+    function loadFirstScript(urls) {
+      return new Promise(resolve => {
+        let i = 0;
+        const tryNext = () => {
+          if (i >= urls.length) { resolve(false); return; }
+          const sc = document.createElement('script');
+          sc.src = urls[i++];
+          sc.onload = () => resolve(true);
+          sc.onerror = () => { sc.remove(); tryNext(); };
+          document.head.appendChild(sc);
+        };
+        tryNext();
+      });
+    }
+
+    async function loadLeaflet() {
+      if (window.L) return true;
+      const cssOk = await loadFirstCss(assetCandidates('vendor/leaflet/leaflet.css'));
+      if (!cssOk) return false;
+      const jsOk = await loadFirstScript(assetCandidates('vendor/leaflet/leaflet.js'));
+      return jsOk && !!window.L;
+    }
+
     const mapState = {
-      svg: null, gGrid: null, gIsland: null, gMarkers: null,
+      engine: 'svg',          // 'leaflet' | 'svg'
+      leafletReady: false,
+      lmap: null,
+      tileLayers: {},
+      activeTileKey: null,
+      wmtsLoaded: 0,
+      wmtsErrors: 0,
+      wmtsFallback: false,
+      streamsRenderer: null,
+      streamsLayer: null,
+      streamsData: null,
+      streamsSvgBuilt: false,
+      stationLayer: null,
+      labelLayer: null,
+      // Offline SVG state
+      svg: null, gGrid: null, gIsland: null, gStreams: null, gMarkers: null,
       islandPath: null, islandShadow: null,
-      cx: 0, cy: 0, zoom: 1, // viewBox centered at (cx, cy)
+      cx: 0, cy: 0, zoom: 1,
       width: 600, height: 600,
       dragging: false, dragX: 0, dragY: 0, dragCx: 0, dragCy: 0,
       markerEls: new Map()
     };
+
+    function showFallbackPill(msg, allowRetry) {
+      const pill = $('#map-fallback-pill');
+      const txt = $('#map-fallback-msg');
+      const retry = $('#btn-wmts-retry');
+      if (!pill) return;
+      txt.textContent = msg;
+      retry.style.display = allowRetry ? '' : 'none';
+      pill.classList.remove('hidden');
+    }
+
+    function hideFallbackPill() {
+      const pill = $('#map-fallback-pill');
+      if (pill) pill.classList.add('hidden');
+    }
 
     function applyMapViewBox() {
       if (!mapState.svg) return;
@@ -1632,23 +1853,244 @@
       mapState.svg.setAttribute('viewBox', `${mapState.cx - vw / 2} ${mapState.cy - vh / 2} ${vw} ${vh}`);
     }
 
-    function applyMapStyle() {
-      if (!mapState.islandPath || !mapState.gGrid) return;
-      const st = MAP_STYLES.includes(cfg.base) ? cfg.base : 'dark';
-      mapState.islandPath.setAttribute('class', 'map-island style-' + st);
-      mapState.gGrid.style.display = st === 'clean' ? 'none' : '';
+    function useMapEngine(engine) {
+      const lHost = $('#map');
+      const sHost = $('#map-svg');
+      const note = $('#map-note');
+      const showLeaflet = engine === 'leaflet' && mapState.leafletReady;
+      mapState.engine = showLeaflet ? 'leaflet' : 'svg';
+      lHost.classList.toggle('hidden', !showLeaflet);
+      sHost.classList.toggle('hidden', showLeaflet);
+      if (note) note.classList.toggle('hidden', showLeaflet);
+
+      if (showLeaflet && mapState.lmap) {
+        setTimeout(() => { mapState.lmap.invalidateSize(); updateMap(); }, 30);
+      } else {
+        requestAnimationFrame(() => { applyMapViewBox(); updateMap(); });
+      }
     }
 
-    function initMap() {
-      const host = $('#map');
+    function attachTileEvents(layer, key) {
+      layer.on('tileload', () => {
+        if (mapState.activeTileKey !== key) return;
+        mapState.wmtsLoaded++;
+        if (mapState.wmtsFallback) {
+          mapState.wmtsFallback = false;
+          hideFallbackPill();
+        }
+      });
+      layer.on('tileerror', () => {
+        if (mapState.activeTileKey !== key || cfg.base === 'svg') return;
+        mapState.wmtsErrors++;
+        if (mapState.wmtsLoaded === 0 && mapState.wmtsErrors >= 4 && !mapState.wmtsFallback) {
+          mapState.wmtsFallback = true;
+          useMapEngine('svg');
+          fitAll();
+          showFallbackPill('WMTS 圖磚連線失敗，已自動退回離線 SVG 地圖', true);
+        }
+      });
+    }
+
+    function applyMapStyle() {
+      const base = MAP_BASES.includes(cfg.base) ? cfg.base : 'emap';
+      cfg.base = base;
+
+      if (base === 'svg' || !mapState.leafletReady) {
+        if (base === 'svg') hideFallbackPill();
+        else if (!mapState.leafletReady) showFallbackPill('Leaflet 元件未載入，目前使用離線 SVG 地圖', false);
+        useMapEngine('svg');
+        if (mapState.islandPath) mapState.islandPath.setAttribute('class', 'map-island');
+        if (mapState.gGrid) mapState.gGrid.style.display = '';
+        return;
+      }
+
+      mapState.wmtsFallback = false;
+      mapState.wmtsLoaded = 0;
+      mapState.wmtsErrors = 0;
+      hideFallbackPill();
+
+      const lmap = mapState.lmap;
+      if (mapState.activeTileKey && mapState.tileLayers[mapState.activeTileKey]) {
+        lmap.removeLayer(mapState.tileLayers[mapState.activeTileKey]);
+      }
+      if (!mapState.tileLayers[base]) {
+        const layer = L.tileLayer(WMTS_URLS[base], {
+          maxZoom: 19,
+          minZoom: 6,
+          attribution: NLSC_ATTR,
+          errorTileUrl: ''
+        });
+        attachTileEvents(layer, base);
+        mapState.tileLayers[base] = layer;
+      }
+      mapState.activeTileKey = base;
+      mapState.tileLayers[base].addTo(lmap);
+      useMapEngine('leaflet');
+    }
+
+    function retryWmts() {
+      if (cfg.base === 'svg') cfg.base = 'emap';
+      saveCfg();
+      syncControls();
+      mapState.wmtsFallback = false;
+      mapState.wmtsLoaded = 0;
+      mapState.wmtsErrors = 0;
+      hideFallbackPill();
+      if (mapState.activeTileKey && mapState.tileLayers[mapState.activeTileKey]) {
+        mapState.lmap.removeLayer(mapState.tileLayers[mapState.activeTileKey]);
+        delete mapState.tileLayers[mapState.activeTileKey];
+      }
+      applyMapStyle();
+      fitAll();
+    }
+
+    function buildStreamPopup(props, meta) {
+      const p = props || {};
+      const st = RISK_STYLE[p.risk] || DEFAULT_RISK_STYLE;
+      const box = el('div');
+
+      const head = el('div', 'df-popup-head');
+      head.appendChild(el('span', 'df-popup-no', p.no || '未編號'));
+      const badge = el('span', 'df-popup-risk', st.label || p.risk || '—');
+      badge.style.background = st.badgeBg;
+      head.appendChild(badge);
+      box.appendChild(head);
+
+      const dl = el('dl', 'df-popup-grid');
+      const addRow = (k, v) => {
+        dl.appendChild(el('dt', null, k));
+        dl.appendChild(el('dd', null, v));
+      };
+      const nameTxt = p.name && p.name !== '-' ? p.name : '未命名';
+      addRow('溪流名稱', nameTxt);
+      addRow('所在位置', `${p.county || ''}${p.town || ''}` || '—');
+      addRow('風險等級', p.risk || '—');
+      addRow('溪流長度', (p.length !== null && p.length !== undefined && p.length !== '') ? `${p.length} km` : '—');
+      addRow('保全住戶級距', p.resClass || '—');
+      box.appendChild(dl);
+
+      const yearTxt = (meta && meta.year) ? meta.year : '115年度';
+      box.appendChild(el('div', 'df-popup-src', `圖資：農業部農村發展及水土保持署（${yearTxt} · OGDL-Taiwan-1.0）`));
+      return box;
+    }
+
+    function renderStreamsSvg() {
+      if (!mapState.gStreams || !mapState.streamsData || mapState.streamsSvgBuilt) return;
+      const g = mapState.gStreams;
+      g.textContent = '';
+      const feats = mapState.streamsData.features || [];
+      const addLine = (coords, style, titleTxt) => {
+        if (!coords || coords.length < 2) return '';
+        let d = '';
+        for (let i = 0; i < coords.length; i++) {
+          const [x, y] = projXY(coords[i][0], coords[i][1]);
+          d += (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1);
+        }
+        return d;
+      };
+      for (const f of feats) {
+        const geom = f.geometry;
+        if (!geom) continue;
+        const p = f.properties || {};
+        const st = RISK_STYLE[p.risk] || DEFAULT_RISK_STYLE;
+        const parts = geom.type === 'LineString' ? [geom.coordinates]
+          : geom.type === 'MultiLineString' ? geom.coordinates : [];
+        let dAll = '';
+        for (const coords of parts) dAll += addLine(coords);
+        if (!dAll) continue;
+        const path = svgEl('path', {
+          d: dAll,
+          fill: 'none',
+          stroke: st.color,
+          'stroke-width': st.weight * 0.65,
+          'stroke-opacity': st.opacity,
+          'vector-effect': 'non-scaling-stroke'
+        });
+        if (st.dashArray) path.setAttribute('stroke-dasharray', st.dashArray);
+        const t = svgEl('title');
+        t.textContent = `${p.no || ''}｜${p.risk || ''}風險｜${p.length ?? '—'} km｜${p.resClass || ''}`;
+        path.appendChild(t);
+        g.appendChild(path);
+      }
+      mapState.streamsSvgBuilt = true;
+      g.style.display = cfg.streams ? '' : 'none';
+    }
+
+    function applyStreamsVisibility() {
+      const btn = $('#btn-streams');
+      if (btn) {
+        btn.classList.toggle('on', cfg.streams);
+        btn.setAttribute('aria-pressed', String(cfg.streams));
+      }
+      if (mapState.lmap && mapState.streamsLayer) {
+        if (cfg.streams && !mapState.lmap.hasLayer(mapState.streamsLayer)) {
+          mapState.streamsLayer.addTo(mapState.lmap);
+        } else if (!cfg.streams && mapState.lmap.hasLayer(mapState.streamsLayer)) {
+          mapState.lmap.removeLayer(mapState.streamsLayer);
+        }
+      }
+      if (mapState.gStreams) {
+        mapState.gStreams.style.display = cfg.streams ? '' : 'none';
+      }
+    }
+
+    async function loadDebrisStreams() {
+      const urls = assetCandidates('data/debris_streams_115.geojson');
+      let data = null;
+      for (const u of urls) {
+        try {
+          const r = await fetch(u, { cache: 'force-cache' });
+          if (r.ok) { data = await r.json(); break; }
+        } catch (e) { /* try next candidate */ }
+      }
+      if (!data || !Array.isArray(data.features)) return;
+
+      mapState.streamsData = data;
+      const lbl = $('#btn-streams-txt');
+      if (lbl) lbl.textContent = `潛勢溪流 (${data.features.length.toLocaleString('en-US')})`;
+
+      if (mapState.lmap && window.L) {
+        const meta = data.metadata || {};
+        mapState.streamsLayer = L.geoJSON(data, {
+          renderer: mapState.streamsRenderer,
+          pane: 'streamsPane',
+          style: f => {
+            const st = RISK_STYLE[f.properties?.risk] || DEFAULT_RISK_STYLE;
+            return {
+              color: st.color,
+              weight: st.weight,
+              opacity: st.opacity,
+              dashArray: st.dashArray || null
+            };
+          },
+          onEachFeature: (f, layer) => {
+            const p = f.properties || {};
+            const baseSt = RISK_STYLE[p.risk] || DEFAULT_RISK_STYLE;
+            layer.on('mouseover', () => {
+              layer.setStyle({ weight: baseSt.weight + 2, opacity: 1 });
+            });
+            layer.on('mouseout', () => {
+              if (mapState.streamsLayer) mapState.streamsLayer.resetStyle(layer);
+            });
+            layer.bindPopup(() => buildStreamPopup(p, meta), { maxWidth: 280 });
+          }
+        });
+      }
+
+      renderStreamsSvg();
+      applyStreamsVisibility();
+    }
+
+    function initSvgMap() {
+      const host = $('#map-svg');
       host.textContent = '';
 
       const svg = svgEl('svg', { class: 'offline-map', role: 'img', 'aria-label': '台灣測站離線地圖' });
       const gGrid = svgEl('g', { class: 'map-grid' });
       const gIsland = svgEl('g');
+      const gStreams = svgEl('g', { class: 'svg-streams' });
       const gMarkers = svgEl('g');
 
-      // Lat/Lon graticule
       for (let lon = 119.5; lon <= 122.5; lon += 0.5) {
         const [x, y0] = projXY(lon, 21.5);
         const [, y1] = projXY(lon, 25.6);
@@ -1670,29 +2112,22 @@
         }
       }
 
-      // Taiwan outline polygon
       const pts = TAIWAN_OUTLINE.map(([lo, la]) => projXY(lo, la).map(v => v.toFixed(2)).join(',')).join(' ');
       const shadow = svgEl('polygon', { points: pts, class: 'map-island-shadow', transform: 'translate(3,4)' });
       const island = svgEl('polygon', { points: pts, class: 'map-island' });
       gIsland.append(shadow, island);
 
-      svg.append(gGrid, gIsland, gMarkers);
+      svg.append(gGrid, gIsland, gStreams, gMarkers);
       host.appendChild(svg);
 
       mapState.svg = svg;
       mapState.gGrid = gGrid;
       mapState.gIsland = gIsland;
+      mapState.gStreams = gStreams;
       mapState.gMarkers = gMarkers;
       mapState.islandPath = island;
       mapState.islandShadow = shadow;
 
-      // Compat facade so existing resize/tab code calls map.updateSize() cleanly
-      map = {
-        updateSize: () => { applyMapViewBox(); },
-        getView: () => ({ getZoom: () => mapState.zoom })
-      };
-
-      // Pan (pointer events work on both mouse and touch)
       svg.addEventListener('pointerdown', e => {
         if (e.target.closest('.map-marker')) return;
         mapState.dragging = true;
@@ -1715,23 +2150,152 @@
       svg.addEventListener('pointerup', endDrag);
       svg.addEventListener('pointercancel', endDrag);
 
-      // Wheel zoom
       svg.addEventListener('wheel', e => {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
         zoomMapBy(factor);
       }, { passive: false });
+    }
+
+    function initLeafletMap() {
+      const host = $('#map');
+      host.textContent = '';
+
+      const lmap = L.map(host, {
+        center: [23.72, 120.98],
+        zoom: 8,
+        minZoom: 6,
+        maxZoom: 19,
+        zoomControl: false,
+        preferCanvas: false
+      });
+
+      const streamsPane = lmap.createPane('streamsPane');
+      streamsPane.style.zIndex = 420;
+      const stationsPane = lmap.createPane('stationsPane');
+      stationsPane.style.zIndex = 620;
+      const stationsTopPane = lmap.createPane('stationsTopPane');
+      stationsTopPane.style.zIndex = 635;
+      const labelsPane = lmap.createPane('labelsPane');
+      labelsPane.style.zIndex = 650;
+      labelsPane.style.pointerEvents = 'none';
+
+      mapState.lmap = lmap;
+      mapState.leafletReady = true;
+      mapState.streamsRenderer = L.canvas({ pane: 'streamsPane', tolerance: 7 });
+      mapState.stationLayer = L.layerGroup().addTo(lmap);
+      mapState.labelLayer = L.layerGroup().addTo(lmap);
+
+      lmap.on('zoomend', () => updateMap());
+    }
+
+    async function initMap() {
+      initSvgMap();
+
+      // Compat facade so resize/tab code calls map.updateSize() / map.getView().getZoom()
+      map = {
+        updateSize: () => {
+          if (mapState.engine === 'leaflet' && mapState.lmap) mapState.lmap.invalidateSize();
+          else applyMapViewBox();
+        },
+        getView: () => ({
+          getZoom: () => (mapState.engine === 'leaflet' && mapState.lmap) ? mapState.lmap.getZoom() : mapState.zoom
+        })
+      };
+
+      const ok = await loadLeaflet();
+      if (ok) {
+        try { initLeafletMap(); }
+        catch (e) { console.error('Leaflet init failed, falling back to SVG:', e); mapState.leafletReady = false; }
+      }
 
       applyMapStyle();
-      requestAnimationFrame(() => { applyMapViewBox(); fitAll(); });
+      fitAll();
+
+      // Non-blocking: load 115年度 debris-flow potential streams GeoJSON
+      loadDebrisStreams().catch(e => console.warn('Debris streams layer unavailable:', e));
     }
 
     function zoomMapBy(factor) {
+      if (mapState.engine === 'leaflet' && mapState.lmap) {
+        if (factor > 1) mapState.lmap.zoomIn(1);
+        else mapState.lmap.zoomOut(1);
+        return;
+      }
       mapState.zoom = Math.max(0.5, Math.min(18, mapState.zoom * factor));
       applyMapViewBox();
     }
 
-    function updateMap() {
+    function shouldShowStationLabel(vm, selected, dead, zoom) {
+      if (!S.showLabels) return false;
+      if (selected) return true;
+      if (vm.alert === 'red' || vm.alert === 'yellow') return zoom >= 9;
+      if (dead) return zoom >= 11;
+      return zoom >= 12;
+    }
+
+    function updateMapLeaflet() {
+      const lmap = mapState.lmap;
+      if (!lmap || !mapState.stationLayer || !mapState.labelLayer) return;
+
+      mapState.stationLayer.clearLayers();
+      mapState.labelLayer.clearLayers();
+
+      const colors = { red: '#ef4444', yellow: '#f59e0b', green: '#22c55e', unknown: '#94a3b8' };
+      const zoom = lmap.getZoom();
+      const ordered = S.view.slice().sort((a, b) => {
+        const score = v => (S.selected === v.name ? 5 : v.alert === 'red' ? 4 : v.alert === 'yellow' ? 3 : (v.link === 'nodata' || v.link === 'fail') ? 2 : 1);
+        return score(a) - score(b);
+      });
+
+      for (const vm of ordered) {
+        const m = vm.meta;
+        if (!m || isNaN(m.lon) || isNaN(m.lat)) continue;
+        const dead = vm.link === 'nodata' || vm.link === 'fail';
+        const selected = S.selected === vm.name;
+        const fill = dead ? colors.unknown : (colors[vm.alert] || colors.unknown);
+        const radius = selected ? 9.5 : vm.alert === 'red' ? 8.5 : vm.alert === 'yellow' ? 7.5 : dead ? 6.5 : 6;
+        const pane = (selected || vm.alert === 'red' || vm.alert === 'yellow') ? 'stationsTopPane' : 'stationsPane';
+
+        if (vm.alert === 'red' && vm.redLive && !vm.acked && !vm.cleared) {
+          const pulse = L.marker([m.lat, m.lon], {
+            pane: 'stationsPane',
+            interactive: false,
+            icon: L.divIcon({ className: 'df-pulse-icon', html: '<div class="df-pulse"></div>', iconSize: [0, 0] })
+          });
+          mapState.stationLayer.addLayer(pulse);
+        }
+
+        const marker = L.circleMarker([m.lat, m.lon], {
+          pane,
+          radius,
+          fillColor: fill,
+          fillOpacity: 0.94,
+          color: selected ? '#38bdf8' : '#0f172a',
+          weight: selected ? 3.5 : 1.8,
+          dashArray: dead ? '3, 2' : null
+        });
+        marker.bindTooltip(`${vm.name}｜${ALERT_TW[vm.alert]}｜${formatClasses(vm)}`, {
+          direction: 'top',
+          offset: [0, -(radius + 2)]
+        });
+        marker.on('click', () => select(vm.name));
+        mapState.stationLayer.addLayer(marker);
+
+        if (shouldShowStationLabel(vm, selected, dead, zoom)) {
+          const shortName = vm.name.length > 10 ? vm.name.slice(0, 10) + '…' : vm.name;
+          const lblEl = el('span', selected ? 'df-label sel' : 'df-label', shortName);
+          const lbl = L.marker([m.lat, m.lon], {
+            pane: 'labelsPane',
+            interactive: false,
+            icon: L.divIcon({ className: 'df-label-wrap', html: lblEl, iconSize: [0, 0] })
+          });
+          mapState.labelLayer.addLayer(lbl);
+        }
+      }
+    }
+
+    function updateMapSvg() {
       if (!mapState.gMarkers) return;
       const g = mapState.gMarkers;
       g.textContent = '';
@@ -1758,7 +2322,6 @@
         title.textContent = `${vm.name}｜${ALERT_TW[vm.alert]}｜${formatClasses(vm)}`;
         grp.appendChild(title);
 
-        // Pulsing halo only for live, unacknowledged, uncleared reds
         if (vm.alert === 'red' && vm.redLive && !vm.acked && !vm.cleared) {
           grp.appendChild(svgEl('circle', { r: (r * 1.15).toFixed(2), class: 'map-pulse' }));
           grp.appendChild(svgEl('circle', { r: (r * 1.15).toFixed(2), class: 'map-pulse p2' }));
@@ -1774,7 +2337,7 @@
         if (dead) c.setAttribute('stroke-dasharray', '3,2');
         grp.appendChild(c);
 
-        const showLabel = S.showLabels && (vm.alert === 'red' || vm.alert === 'yellow' || dead || selected);
+        const showLabel = S.showLabels && (selected || vm.alert === 'red' || vm.alert === 'yellow' || (dead && mapState.zoom >= 1.8));
         if (showLabel) {
           const shortName = vm.name.length > 9 ? vm.name.slice(0, 9) + '…' : vm.name;
           const t = svgEl('text', {
@@ -1793,12 +2356,30 @@
       }
     }
 
+    function updateMap() {
+      if (mapState.engine === 'leaflet' && mapState.lmap) updateMapLeaflet();
+      else updateMapSvg();
+    }
+
     function fitAll() {
+      const pts = [];
+      for (const m of S.byName.values()) {
+        if (!isNaN(m.lon) && !isNaN(m.lat)) pts.push([m.lat, m.lon]);
+      }
+
+      if (mapState.engine === 'leaflet' && mapState.lmap) {
+        if (pts.length) {
+          mapState.lmap.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 12, animate: false });
+        } else {
+          mapState.lmap.setView([23.72, 120.98], 8, { animate: false });
+        }
+        updateMap();
+        return;
+      }
+
       const xs = [], ys = [];
       for (const [lo, la] of TAIWAN_OUTLINE) { const [x, y] = projXY(lo, la); xs.push(x); ys.push(y); }
-      for (const m of S.byName.values()) {
-        if (!isNaN(m.lon) && !isNaN(m.lat)) { const [x, y] = projXY(m.lon, m.lat); xs.push(x); ys.push(y); }
-      }
+      for (const [la, lo] of pts) { const [x, y] = projXY(lo, la); xs.push(x); ys.push(y); }
       const minX = Math.min(...xs), maxX = Math.max(...xs);
       const minY = Math.min(...ys), maxY = Math.max(...ys);
       mapState.cx = (minX + maxX) / 2;
@@ -1811,9 +2392,17 @@
       updateMap();
     }
 
-    function flyTo(name, zoom) {
+    function flyTo(name, zoom, immediate) {
       const m = S.byName.get(name);
       if (!m || isNaN(m.lon) || isNaN(m.lat)) return;
+
+      if (mapState.engine === 'leaflet' && mapState.lmap) {
+        const targetZoom = Math.max(mapState.lmap.getZoom(), zoom || 11);
+        if (immediate) mapState.lmap.setView([m.lat, m.lon], targetZoom, { animate: false });
+        else mapState.lmap.flyTo([m.lat, m.lon], targetZoom, { duration: 0.35 });
+        return;
+      }
+
       const [x, y] = projXY(m.lon, m.lat);
       mapState.cx = x;
       mapState.cy = y;
@@ -2109,15 +2698,16 @@
     /* ==========================================================
        8. Detail panel
        ========================================================== */
-    function select(name) {
+    function select(name, opts) {
       if (!S.byName.has(name)) return;
+      const immediate = !!(opts && opts.immediate);
       S.selected = name;
       S.frame.idx = -1;      // -1 => track the newest frame
       loadSeries(name, true);
       renderDetail(true);
       renderQueue();
       updateMap();
-      flyTo(name, Math.max(map.getView().getZoom(), 11));
+      if (!(opts && opts.noFly)) flyTo(name, Math.max(map.getView().getZoom(), 11), immediate);
       if (!$('#wall-shell').classList.contains('hidden')) setMode('console');
       // On a phone the detail panel is a separate tab, so picking a camera
       // has to take you there or the tap appears to do nothing.
@@ -2642,8 +3232,10 @@
     function syncControls() {
       document.querySelectorAll('#seg-zoom button').forEach(b => b.classList.toggle('active', b.dataset.v === cfg.zoom));
       document.querySelectorAll('#seg-theme button').forEach(b => b.classList.toggle('active', b.dataset.v === cfg.theme));
-      document.querySelectorAll('#seg-base button').forEach(b => b.classList.toggle('active', b.dataset.v === cfg.base));
+      document.querySelectorAll('#seg-base button, #map-base-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === cfg.base));
       document.querySelectorAll('#seg-tile button').forEach(b => b.classList.toggle('active', +b.dataset.v === +cfg.tile));
+      const sb = $('#btn-streams');
+      if (sb) { sb.classList.toggle('on', cfg.streams); sb.setAttribute('aria-pressed', String(cfg.streams)); }
       $('#sw-raw').classList.toggle('on', cfg.raw);
       $('#sw-sound').classList.toggle('on', cfg.sound);
       $('#sw-notify').classList.toggle('on', cfg.notify);
@@ -2711,6 +3303,16 @@
         S.showLabels = !S.showLabels; cfg.labels = S.showLabels; saveCfg();
         syncControls(); updateMap();
       };
+      $('#map-base-seg').onclick = e => {
+        const b = e.target.closest('button'); if (!b) return;
+        cfg.base = b.dataset.v; saveCfg(); syncControls();
+        applyMapStyle();
+      };
+      $('#btn-streams').onclick = () => {
+        cfg.streams = !cfg.streams; saveCfg(); syncControls();
+        applyStreamsVisibility();
+      };
+      $('#btn-wmts-retry').onclick = retryWmts;
       const btn = $('#btn-next-alert');
       if (btn) btn.onclick = jumpNextAlert;
 
@@ -2855,6 +3457,13 @@
     }
 
     async function boot() {
+      const qs = new URLSearchParams(location.search);
+      const qBase = qs.get('base');
+      if (qBase && MAP_BASES.includes(qBase)) cfg.base = qBase;
+      const qStreams = qs.get('streams');
+      if (qStreams === '0' || qStreams === 'false') cfg.streams = false;
+      else if (qStreams === '1' || qStreams === 'true') cfg.streams = true;
+
       if (DEMO) showDemoBanner();
       syncControls();
       bindControls();
@@ -2870,7 +3479,7 @@
         return;
       }
 
-      initMap();
+      await initMap();
       await poll();
       restartPolling();
 
@@ -2897,8 +3506,15 @@
       if (!isMobile() && cfg.mode && cfg.mode !== 'console') setMode(cfg.mode);
 
       // Deep link: console.html?cam=<name>
-      const want = new URLSearchParams(location.search).get('cam');
-      if (want && S.byName.has(want)) select(want);
+      const want = qs.get('cam');
+      if (want && S.byName.has(want)) {
+        const z = qs.get('zoom');
+        if (z && mapState.lmap && mapState.engine === 'leaflet') {
+          const m = S.byName.get(want);
+          if (m && !isNaN(m.lat) && !isNaN(m.lon)) mapState.lmap.setView([m.lat, m.lon], Math.max(6, Math.min(18, +z)), { animate: false });
+        }
+        select(want, { immediate: true, noFly: !!qs.get('nofly') });
+      }
     }
 
     window.addEventListener('load', boot);
