@@ -221,8 +221,10 @@ Prometheus 設定位於 [monitoring/prometheus.yml](monitoring/prometheus.yml)�
 |---|---|---|---|
 | `debris_flow_server_up` | `gauge` | — | 網頁伺服器存活狀態（`1` = up） |
 | `debris_flow_cameras_total` | `gauge` | — | `camera_status.json` 中的測站總數 |
+| `debris_flow_cameras_stale` | `gauge` | — | 時間戳缺失或超過 `CAMERA_STALE_SECONDS`（預設 `300` 秒）未更新的測站數 |
 | `debris_flow_cameras_by_alert` | `gauge` | `alert="green\|yellow\|red"`（若異常另有 `"unknown"`） | 各燈號目前的測站數 |
 | `debris_flow_last_inference_timestamp_seconds` | `gauge` | — | 全站最新推論的 Unix timestamp（秒；無資料時為 `0`） |
+| `debris_flow_status_read_errors_total` | `counter` | — | 讀取或解析 `camera_status.json` 失敗的累計次數（缺檔不計） |
 
 ### 告警規則表（`monitoring/alerts.yml`）
 
@@ -231,6 +233,8 @@ Prometheus 設定位於 [monitoring/prometheus.yml](monitoring/prometheus.yml)�
 | `DebrisFlowServerDown` | `up{job="debris-flow-web"} == 0` | `1m` | `critical` | 無法 scrape `web:8000/metrics` |
 | `DebrisFlowRedAlert` | `debris_flow_cameras_by_alert{alert="red"} > 0` | `1m` | `critical` | 有測站處於紅燈警報狀態 |
 | `DebrisFlowInferenceStale` | `(time() - debris_flow_last_inference_timestamp_seconds) > 1800 and debris_flow_last_inference_timestamp_seconds > 0` | `1m` | `warning` | 最新推論時間戳超過 30 分鐘未更新 |
+| `DebrisFlowNoInferenceData` | `debris_flow_last_inference_timestamp_seconds == 0` | `10m` | `warning` | 全新啟動超過 10 分鐘仍未收到任何有效推論資料 |
+| `DebrisFlowHighStaleRatio` | `debris_flow_cameras_total > 0 and (debris_flow_cameras_stale / debris_flow_cameras_total) >= 0.15` | `5m` | `warning` | 停更測站比例達 15% 以上（可捕捉單條 worker 崩潰等部分停更） |
 
 常用檢查與熱重載指令：
 
@@ -304,10 +308,12 @@ docker compose restart prometheus
 | `PORT` | `8000` | `web` 服務對外埠號（Compose 與 `server.py`） |
 | `PROMETHEUS_PORT` | `9090` | `prometheus` 服務對外埠號（Compose） |
 | `TZ` | `Asia/Taipei` | 容器時區（對應偵測端本地時間字串） |
+| `CAMERA_STALE_SECONDS` | `300` | Prometheus `debris_flow_cameras_stale` 判定單站停更的秒數門檻 |
 | `SYNC_API_KEY` | 空字串 | `POST /api/sync/*` 與 `/api/cleanup` 的 `X-API-Key` 驗證 |
 | `ACK_API_KEY` | 空字串 | `POST /api/acks` 的 `X-API-Key` 驗證；未設定時沿用 `SYNC_API_KEY`，兩者皆未設定回 500 |
 | `DETECTOR_TLS_VERIFY` | `1` | 判釋端下載影像的 TLS 憑證驗證；僅在來源憑證有問題時才設 `0`（有中間人攻擊風險） |
 | `DETECTOR_MAX_IMAGE_BYTES` | `20971520`（20 MiB） | 判釋端單張影像下載大小上限，超過即放棄該幀 |
+| `DETECTOR_DRIVER_FAIL_THRESHOLD` | `5` | 判釋端單條 worker 連續非致命抓頁失敗達此門檻即重建 Selenium Driver |
 
 `cctv.json` 格式範例：
 

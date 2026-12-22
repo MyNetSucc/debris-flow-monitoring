@@ -30,7 +30,12 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by  import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support    import expected_conditions as EC
-from selenium.common.exceptions    import TimeoutException, NoSuchElementException
+from selenium.common.exceptions    import (
+    TimeoutException,
+    NoSuchElementException,
+    InvalidSessionIdException,
+    WebDriverException,
+)
 from urllib.parse import quote, urljoin
 from pathlib import Path
 
@@ -46,6 +51,56 @@ try:
     MAX_IMAGE_BYTES = int(os.environ.get("DETECTOR_MAX_IMAGE_BYTES", str(20 * 1024 * 1024)))
 except ValueError:
     MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+# Selenium driver self-healing policy
+try:
+    DRIVER_CONSEC_FAIL_THRESHOLD = max(1, int(os.environ.get("DETECTOR_DRIVER_FAIL_THRESHOLD", "5")))
+except ValueError:
+    DRIVER_CONSEC_FAIL_THRESHOLD = 5
+try:
+    DRIVER_REBUILD_BACKOFF_BASE = max(0.5, float(os.environ.get("DETECTOR_DRIVER_BACKOFF_BASE", "2.0")))
+except ValueError:
+    DRIVER_REBUILD_BACKOFF_BASE = 2.0
+try:
+    DRIVER_REBUILD_BACKOFF_MAX = max(DRIVER_REBUILD_BACKOFF_BASE, float(os.environ.get("DETECTOR_DRIVER_BACKOFF_MAX", "60.0")))
+except ValueError:
+    DRIVER_REBUILD_BACKOFF_MAX = 60.0
+
+_FATAL_WEBDRIVER_MARKERS = (
+    'invalid session id',
+    'chrome not reachable',
+    'session deleted',
+    'disconnected',
+    'tab crashed',
+    'no such window',
+    'target frame detached',
+    'unable to connect to renderer',
+    'connection refused',
+    'max retries exceeded',
+    'cannot determine loading status',
+    'not connected to devtools',
+)
+
+def _is_fatal_webdriver_error(exc: Exception) -> bool:
+    """Return True when the Selenium session/Chrome process is dead and must be rebuilt."""
+    if isinstance(exc, (InvalidSessionIdException, urllib3.exceptions.MaxRetryError, ConnectionRefusedError)):
+        return True
+    if isinstance(exc, WebDriverException):
+        msg = str(exc).lower()
+        return any(marker in msg for marker in _FATAL_WEBDRIVER_MARKERS)
+    return False
+
+def _short_err(exc: Exception) -> str:
+    first = str(exc).strip().splitlines()[0] if str(exc).strip() else ''
+    return f"{type(exc).__name__}: {first}" if first else type(exc).__name__
+
+def _safe_quit_driver(driver):
+    if driver is None:
+        return
+    try:
+        driver.quit()
+    except Exception:
+        pass
 
 # ================== CLI 參數 ================== #
 # 自動偵測腳本所在目錄，支援相對路徑
@@ -616,7 +671,14 @@ def _desired_interval_for(cam: str) -> float:
     return INTERVAL_GREEN
 
 # ================== 主偵測 ================== #
-def detect_once(cam, url, driver: webdriver.Chrome):
+def detect_once(cam, url, driver: webdriver.Chrome) -> bool:
+    """Run one detection cycle.
+
+    Returns True when the Selenium driver functioned normally (even if the remote
+    camera returned noCCD/download error), False on non-fatal driver/page failure,
+    and re-raises fatal WebDriver exceptions so the worker immediately rebuilds
+    the browser session.
+    """
     try:
         driver.get(url)
         src = resolve_image_src(driver, url, wait_sec=25)
@@ -624,22 +686,22 @@ def detect_once(cam, url, driver: webdriver.Chrome):
         if not src:
             log_event('no_image_element', cam, page=url)
             log.warning(f"{cam} 找不到可用影像元素或 src（頁面/iframe 皆無）")
-            return
+            return False
 
         if 'noCCD_2.jpg' in src:
             log_event('no_image', cam, page=url, src=src)
-            return
+            return True
 
         # ★ 下載或解 data:image;base64
         blob = read_image_bytes(src)
         if not blob:
             log_event('download_fail', cam, src=src)
-            return
+            return True
 
         frame = cv2.imdecode(np.frombuffer(blob, np.uint8), cv2.IMREAD_COLOR)
         if frame is None:
             log_event('decode_fail', cam, src=src)
-            return
+            return True
 
         H, W = frame.shape[:2]
         raw_frame = frame.copy()  # 原圖保存
@@ -856,18 +918,65 @@ def detect_once(cam, url, driver: webdriver.Chrome):
             save_alert_state()   # 只在燈號改變時落地，一天約數百次而非每秒數十次
         else:
             log_event('frame', cam, alert=alert)
+        return True
 
     except Exception as e:
         log.error(f'{cam} exception {e}', exc_info=True)
         log_event('exception', cam, message=str(e))
+        if _is_fatal_webdriver_error(e):
+            raise
+        return False
 
-# ================== Worker（最早到期排程） ================== #
+# ================== Worker（最早到期排程 + Driver 自癒） ================== #
 def worker_normal(cam_items: list):
     """
     以「最早到期」方式排程每台攝影機，下次偵測時間依當前燈號決定：
       紅 > 黃 > 綠（間隔最短 -> 偵測最頻繁）
+    當 WebDriver 發生致命崩潰或連續失敗達門檻時，自動 quit 並以指數退避重建
+    ChromeDriver，避免單一 Chrome 當機造成該 worker 負責的測站永久停更。
     """
     driver = None
+    rebuild_count = 0
+    consec_fails = 0
+    last_error = ''
+
+    def _rebuild_driver(reason: str):
+        nonlocal driver, rebuild_count, last_error
+        _safe_quit_driver(driver)
+        driver = None
+        attempt = 0
+        while True:
+            rebuild_count += 1
+            delay = min(DRIVER_REBUILD_BACKOFF_MAX, DRIVER_REBUILD_BACKOFF_BASE * (2 ** min(attempt, 6)))
+            log.warning(
+                f'Selenium driver 重建中（累計第 {rebuild_count} 次，原因：{reason}，'
+                f'最後錯誤：{last_error or "N/A"}，退避 {delay:.1f}s）'
+            )
+            log_event(
+                'driver_rebuild',
+                '__worker__',
+                worker=threading.current_thread().name,
+                rebuildCount=rebuild_count,
+                reason=reason,
+                lastError=last_error,
+                backoffSec=round(delay, 2),
+            )
+            time.sleep(delay)
+            try:
+                driver = create_driver(headless=args.headless)
+                log.info(
+                    f'Selenium driver 重建成功（累計第 {rebuild_count} 次，'
+                    f'原因：{reason}，前次錯誤：{last_error or "N/A"}）'
+                )
+                return driver
+            except Exception as e:
+                last_error = _short_err(e)
+                attempt += 1
+                log.error(
+                    f'Selenium driver 重建失敗（累計第 {rebuild_count} 次，'
+                    f'最後錯誤：{last_error}），將繼續指數退避重試'
+                )
+
     try:
         # ★ 建立 driver 移入 try：原本在 try 之外，啟動失敗時例外會直接逸出本函式，
         #   既不會被下方 except 記錄，finally 也不會執行，執行緒就這樣無聲死亡。
@@ -890,9 +999,24 @@ def worker_normal(cam_items: list):
                 continue
 
             try:
-                detect_once(cam, cam_url[cam], driver)
+                ok = detect_once(cam, cam_url[cam], driver)
+                if ok:
+                    consec_fails = 0
+                else:
+                    consec_fails += 1
+                    last_error = f'non_fatal_failure ({consec_fails}/{DRIVER_CONSEC_FAIL_THRESHOLD}) on {cam}'
+                    if consec_fails >= DRIVER_CONSEC_FAIL_THRESHOLD:
+                        _rebuild_driver(f'consecutive_failures>={DRIVER_CONSEC_FAIL_THRESHOLD}')
+                        consec_fails = 0
             except Exception as e:
-                log.error(f'worker detect_once error on {cam}: {e}', exc_info=True)
+                last_error = _short_err(e)
+                log.error(
+                    f'worker fatal webdriver error on {cam} '
+                    f'(rebuilds={rebuild_count}, last_error={last_error})',
+                    exc_info=True,
+                )
+                _rebuild_driver('fatal_webdriver_error')
+                consec_fails = 0
 
             interval = _desired_interval_for(cam)
             next_due[cam] = time.time() + interval
@@ -900,9 +1024,7 @@ def worker_normal(cam_items: list):
     except Exception as e:
         log.error(f'Worker fatal: {e}', exc_info=True)
     finally:
-        if driver is not None:
-            try: driver.quit()
-            except Exception: pass
+        _safe_quit_driver(driver)
 
 # ================== main ================== #
 if __name__ == '__main__':

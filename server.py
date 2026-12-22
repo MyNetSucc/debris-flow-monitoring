@@ -54,6 +54,13 @@ MAX_TAIL_BYTES = 10 * 1024 * 1024           # 10 MB
 MAX_METRICS_POINTS = 5000
 JPEG_MAGIC_BYTES = b"\xff\xd8\xff"
 
+# Per-station staleness threshold for Prometheus debris_flow_cameras_stale (default 5 min)
+try:
+    CAMERA_STALE_SECONDS = max(1, int(os.environ.get("CAMERA_STALE_SECONDS", "300")))
+except ValueError:
+    CAMERA_STALE_SECONDS = 300
+status_read_errors_lock = threading.Lock()
+
 
 def sanitize_camera_name(camera: str) -> str:
     """Keep a canonical, path-safe camera directory name."""
@@ -77,8 +84,14 @@ stats = {
     "status_uploads": 0,
     "image_uploads": 0,
     "last_sync": None,
-    "errors": 0
+    "errors": 0,
+    "status_read_errors": 0,
 }
+
+
+def _inc_status_read_error() -> None:
+    with status_read_errors_lock:
+        stats["status_read_errors"] += 1
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -146,6 +159,7 @@ def safe_read_json(filepath: Path, default=None):
     surfacing as PermissionError, so retry a couple of times before giving up
     rather than falling back to stale demo data on a transient miss.
     """
+    is_status_file = filepath == CAMERA_STATUS_FILE
     for attempt in range(3):
         try:
             if not filepath.exists():
@@ -155,13 +169,19 @@ def safe_read_json(filepath: Path, default=None):
         except PermissionError:
             if attempt == 2:
                 logger.warning(f"{filepath} locked by writer, giving up this read")
+                if is_status_file:
+                    _inc_status_read_error()
                 break
             time.sleep(0.05)
         except json.JSONDecodeError as e:
             logger.error(f"JSON decode error in {filepath}: {e}")
+            if is_status_file:
+                _inc_status_read_error()
             break
         except Exception as e:
             logger.error(f"Error reading {filepath}: {e}")
+            if is_status_file:
+                _inc_status_read_error()
             break
     return default
 
@@ -190,14 +210,22 @@ def healthz():
 
 @app.get("/metrics", response_class=PlainTextResponse)
 def prometheus_metrics():
-    """Prometheus text-format metrics: service up, alert counts, latest inference timestamp."""
-    data = safe_read_json(CAMERA_STATUS_FILE, {})
-    if not isinstance(data, dict):
+    """Prometheus text-format metrics: service up, alert counts, stale count, latest timestamp, read errors."""
+    raw = safe_read_json(CAMERA_STATUS_FILE, None)
+    if raw is None:
         data = {}
+    elif not isinstance(raw, dict):
+        logger.error(f"Unexpected JSON type in {CAMERA_STATUS_FILE}: {type(raw).__name__}")
+        _inc_status_read_error()
+        data = {}
+    else:
+        data = raw
 
     alert_counts = {"green": 0, "yellow": 0, "red": 0}
     unknown_count = 0
+    stale_count = 0
     latest_ts = 0.0
+    now_sec = time.time()
 
     for entry in data.values():
         if not isinstance(entry, dict):
@@ -209,8 +237,13 @@ def prometheus_metrics():
             unknown_count += 1
 
         ts_sec = _parse_timestamp_seconds(entry.get("timestamp"))
+        if ts_sec is None or (now_sec - ts_sec) > CAMERA_STALE_SECONDS:
+            stale_count += 1
         if ts_sec is not None and ts_sec > latest_ts:
             latest_ts = ts_sec
+
+    with status_read_errors_lock:
+        read_errors = stats["status_read_errors"]
 
     lines = [
         "# HELP debris_flow_server_up Whether the debris flow monitoring web server is up (1 = up).",
@@ -219,6 +252,9 @@ def prometheus_metrics():
         "# HELP debris_flow_cameras_total Total number of monitoring stations in camera_status.json.",
         "# TYPE debris_flow_cameras_total gauge",
         f"debris_flow_cameras_total {len(data)}",
+        "# HELP debris_flow_cameras_stale Number of monitoring stations whose latest timestamp is missing or older than CAMERA_STALE_SECONDS.",
+        "# TYPE debris_flow_cameras_stale gauge",
+        f"debris_flow_cameras_stale {stale_count}",
         "# HELP debris_flow_cameras_by_alert Number of monitoring stations by current alert level.",
         "# TYPE debris_flow_cameras_by_alert gauge",
         f'debris_flow_cameras_by_alert{{alert="green"}} {alert_counts["green"]}',
@@ -232,6 +268,9 @@ def prometheus_metrics():
         "# HELP debris_flow_last_inference_timestamp_seconds Unix timestamp of the most recent inference across all stations (0 if none).",
         "# TYPE debris_flow_last_inference_timestamp_seconds gauge",
         f"debris_flow_last_inference_timestamp_seconds {int(latest_ts) if latest_ts else 0}",
+        "# HELP debris_flow_status_read_errors_total Total number of errors reading or parsing camera_status.json.",
+        "# TYPE debris_flow_status_read_errors_total counter",
+        f"debris_flow_status_read_errors_total {read_errors}",
         "",
     ])
 
