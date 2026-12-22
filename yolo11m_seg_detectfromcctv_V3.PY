@@ -276,7 +276,7 @@ def read_image_bytes(src: str, timeout=20):
     return download(src, timeout=timeout)
 
 _storage_lock  = threading.Lock()
-_storage_state = {'total': None, 'checked_ts': 0.0}
+_storage_state = {'total': None, 'checked_ts': 0.0, 'cleaning': False}
 STORAGE_RESCAN_SEC = 300   # 沒有超標時，最多每 5 分鐘才重新掃描一次
 
 def note_new_bytes(n: int):
@@ -299,12 +299,26 @@ def keep_under(folder, limit):
         due = (total is None
                or (now - _storage_state['checked_ts']) > STORAGE_RESCAN_SEC
                or total > limit)
-    if not due:
-        return
+        # Single-cleaner flag: without it every worker that notices the
+        # overage rescans the whole tree and they race deleting the same files.
+        if not due or _storage_state['cleaning']:
+            return
+        _storage_state['cleaning'] = True
+    try:
+        _keep_under_scan(folder, limit)
+    finally:
+        with _storage_lock:
+            _storage_state['cleaning'] = False
+
+
+def _keep_under_scan(folder, limit):
 
     files = []
     total = 0
-    for dp, _, fs in os.walk(folder):
+    for dp, dirs, fs in os.walk(folder):
+        # Never trim the bundled demo images (oldest mtimes, deleted first).
+        if os.path.abspath(dp) == os.path.abspath(folder):
+            dirs[:] = [d for d in dirs if d != 'demo']
         for f in fs:
             p = os.path.join(dp, f)
             try:

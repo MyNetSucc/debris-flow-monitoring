@@ -10,12 +10,14 @@ services:
     environment:
       PORT: "8000"
       TZ: "Asia/Taipei"
+      CAMERA_STATUS_FILE: "/app/state/camera_status.json"
       SYNC_API_KEY: "${SYNC_API_KEY:-}"
       ACK_API_KEY: "${ACK_API_KEY:-}"
     volumes:
-      # Ensure ./camera_status.json exists as a file before `docker compose up`
-      # (otherwise Docker will create it as a directory).
-      - ./camera_status.json:/app/camera_status.json
+      # Directory mount (not a single file): the detector atomically replaces
+      # camera_status.json via os.replace, which swaps the inode; a single-file
+      # bind mount on Linux would keep serving the old inode forever.
+      - ./state:/app/state
       - ./saved_images:/app/saved_images
       - ./logs:/app/logs
       # Uncomment when a real host cctv.json is present:

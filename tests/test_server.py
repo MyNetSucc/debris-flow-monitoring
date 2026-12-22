@@ -361,3 +361,27 @@ def test_events_skips_bad_json_and_clamps_tail_bytes(tmp_path: Path):
     assert len(data["events"]) == 1
     assert data["events"][0]["camera"] == "Cam1"
     assert data["events"][0]["curr"] == "yellow"
+
+
+
+def test_cctv_urls_filtered_by_default(monkeypatch):
+    monkeypatch.delenv("EXPOSE_CCTV_URLS", raising=False)
+    resp = _get("/api/cctv")
+    assert resp.status_code == 200
+    rows = resp.json()
+    assert rows, "demo cctv list should be served"
+    for row in rows:
+        assert "影像連結網址" not in row
+        assert "攝影機名稱" in row
+
+
+def test_cctv_urls_exposed_only_when_opted_in(monkeypatch):
+    monkeypatch.setenv("EXPOSE_CCTV_URLS", "1")
+    resp = _get("/cctv.json")
+    assert resp.status_code == 200
+    assert any("影像連結網址" in row for row in resp.json())
+
+
+def test_no_cors_allow_all_by_default():
+    resp = _get("/api/cctv", headers={"Origin": "https://evil.example"})
+    assert resp.headers.get("access-control-allow-origin") != "*"
