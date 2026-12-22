@@ -48,9 +48,10 @@ jobs:
 
       - name: Build image and verify via docker compose
         run: |
-          cp camera_status_demo.json camera_status.json
+          mkdir -p state
+          cp camera_status_demo.json state/camera_status.json
           docker compose up -d --build
-          trap 'docker compose logs; docker compose down; rm -f camera_status.json' EXIT
+          trap 'docker compose logs; docker compose down; rm -rf state' EXIT
           for i in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:8000/healthz | grep -qx "ok"; then
               break

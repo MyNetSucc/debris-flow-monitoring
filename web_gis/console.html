@@ -2739,9 +2739,13 @@
 
       const head = el('div', 'd-head');
       const nm = el('div', 'd-name');
-      const a = el('a', null, vm.name);
-      a.href = vm.meta.src || '#'; a.target = '_blank'; a.rel = 'noopener'; a.title = '開啟原始 CCTV 站台';
-      nm.appendChild(a);
+      if (vm.meta.src) {
+        const a = el('a', null, vm.name);
+        a.href = vm.meta.src; a.target = '_blank'; a.rel = 'noopener'; a.title = '開啟原始 CCTV 站台';
+        nm.appendChild(a);
+      } else {
+        nm.textContent = vm.name;
+      }
       head.append(nm, el('div', 'd-loc', `${vm.meta.county}${vm.meta.district}｜${vm.meta.place}`));
       box.appendChild(head);
 
