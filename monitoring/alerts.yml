@@ -27,3 +27,21 @@ groups:
         annotations:
           summary: "Debris flow inference data is stale"
           description: "The latest inference timestamp has not been updated for more than 30 minutes ({{ $value | humanizeDuration }} behind)."
+
+      - alert: DebrisFlowNoInferenceData
+        expr: debris_flow_last_inference_timestamp_seconds == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No debris flow inference data received"
+          description: "The web server has been up for more than 10 minutes without any valid inference timestamp in camera_status.json."
+
+      - alert: DebrisFlowHighStaleRatio
+        expr: debris_flow_cameras_total > 0 and (debris_flow_cameras_stale / debris_flow_cameras_total) >= 0.15
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High ratio of stale monitoring stations"
+          description: "{{ $value | humanizePercentage }} of monitoring stations have not reported within CAMERA_STALE_SECONDS (possible worker crash or upstream outage)."

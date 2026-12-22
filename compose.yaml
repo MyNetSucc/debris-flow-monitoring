@@ -11,6 +11,7 @@ services:
       PORT: "8000"
       TZ: "Asia/Taipei"
       CAMERA_STATUS_FILE: "/app/state/camera_status.json"
+      CAMERA_STALE_SECONDS: "${CAMERA_STALE_SECONDS:-300}"
       SYNC_API_KEY: "${SYNC_API_KEY:-}"
       ACK_API_KEY: "${ACK_API_KEY:-}"
     volumes:

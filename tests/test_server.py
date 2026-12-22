@@ -385,3 +385,61 @@ def test_cctv_urls_exposed_only_when_opted_in(monkeypatch):
 def test_no_cors_allow_all_by_default():
     resp = _get("/api/cctv", headers={"Origin": "https://evil.example"})
     assert resp.headers.get("access-control-allow-origin") != "*"
+
+
+def test_metrics_stale_cameras_and_read_error_counter(tmp_path: Path):
+    now = datetime.now()
+    fresh_ts = (now - timedelta(seconds=30)).strftime("%Y-%m-%d %H:%M:%S")
+    stale_ts = (now - timedelta(seconds=900)).strftime("%Y-%m-%d %H:%M:%S")
+
+    status_file = tmp_path / "camera_status.json"
+    sample = {
+        "FreshA": {"alert": "green", "timestamp": fresh_ts},
+        "StaleB": {"alert": "yellow", "timestamp": stale_ts},
+        "MissingTsC": {"alert": "green"},
+        "BadTsD": {"alert": "green", "timestamp": "not-a-timestamp"},
+    }
+    status_file.write_text(json.dumps(sample, ensure_ascii=False), encoding="utf-8")
+
+    with mock.patch.object(server, "CAMERA_STATUS_FILE", status_file), \
+         mock.patch.object(server, "CAMERA_STALE_SECONDS", 300), \
+         mock.patch.dict(server.stats, {"status_read_errors": 0}):
+        resp = _get("/metrics")
+        assert resp.status_code == 200
+        text = resp.text
+        assert "debris_flow_cameras_total 4" in text
+        assert "debris_flow_cameras_stale 3" in text
+        assert "debris_flow_status_read_errors_total 0" in text
+
+        # Corrupt JSON increments status_read_errors_total
+        status_file.write_text("{broken json", encoding="utf-8")
+        resp_corrupt = _get("/metrics")
+        assert resp_corrupt.status_code == 200
+        assert "debris_flow_status_read_errors_total 1" in resp_corrupt.text
+
+        # Non-dict JSON also increments status_read_errors_total
+        status_file.write_text('["not", "a", "dict"]', encoding="utf-8")
+        resp_nondict = _get("/metrics")
+        assert resp_nondict.status_code == 200
+        assert "debris_flow_status_read_errors_total 2" in resp_nondict.text
+
+        # Missing file does NOT increment status_read_errors_total
+        status_file.unlink()
+        resp_missing = _get("/metrics")
+        assert resp_missing.status_code == 200
+        assert "debris_flow_status_read_errors_total 2" in resp_missing.text
+        assert "debris_flow_cameras_stale 0" in resp_missing.text
+
+
+def test_alerts_yml_contains_stale_ratio_and_no_data_rules():
+    alerts_text = (Path(server.BASE_DIR) / "monitoring" / "alerts.yml").read_text(encoding="utf-8")
+    for expected in (
+        "alert: DebrisFlowServerDown",
+        "alert: DebrisFlowRedAlert",
+        "alert: DebrisFlowInferenceStale",
+        "alert: DebrisFlowNoInferenceData",
+        "alert: DebrisFlowHighStaleRatio",
+        "debris_flow_cameras_stale / debris_flow_cameras_total",
+        "debris_flow_last_inference_timestamp_seconds == 0",
+    ):
+        assert expected in alerts_text
