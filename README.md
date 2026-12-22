@@ -21,7 +21,6 @@
 - [CI/CD 與 Docker Hub](#cicd-與-docker-hub)
 - [目錄結構](#目錄結構)
 - [設定與機密安全提醒](#設定與機密安全提醒)
-- [部署到 Render](#部署到-render)
 - [已知事項](#已知事項)
 
 ---
@@ -84,7 +83,6 @@ flowchart LR
     API -->|"GET /metrics (15s)"| PROM["Prometheus (:9090)\nmonitoring/alerts.yml"]
     API -.->|"POST /api/acks"| LOGS
 
-    DET -.->|"選用 sync_to_cloud.py"| CLOUD["Render 雲端儀表板"]
 ```
 
 ---
@@ -207,7 +205,7 @@ python yolo11m_seg_detectfromcctv_V3.PY --conf 0.6               # 調整信心�
 | `GET /api/events` | 燈號轉換歷史 + 各站最近一次影像抓取失敗（尾端讀取 `events.jsonl`） |
 | `GET /api/acks` | 各站目前處置狀態 |
 | `POST /api/acks` | 記錄確認／取消／解除，需帶 `by`、`reason` 與 `X-API-Key`（`ACK_API_KEY`，未設定時沿用 `SYNC_API_KEY`） |
-| `POST /api/sync/status` / `POST /api/sync/image` / `POST /api/cleanup` | 雲端同步端點（需 `X-API-Key` 驗證） |
+| `POST /api/sync/status` / `POST /api/sync/image` / `POST /api/cleanup` | 同步端點（原供 Render 雲端同步，現保留備用；本機部署可不使用。需 `X-API-Key` 驗證，`SYNC_API_KEY` 亦供 `POST /api/acks` 認證 fallback） |
 
 ---
 
@@ -270,7 +268,6 @@ docker compose restart prometheus
 │   ├── prometheus.yml                 # Scrape 設定（web:8000/metrics，15s）
 │   └── alerts.yml                     # 三條 Prometheus 告警規則
 ├── server.py                          # FastAPI 伺服器、/healthz、/metrics 與 API
-├── sync_to_cloud.py                   # （選用）同步本機判釋結果到 Render
 ├── yolo11m_seg_detectfromcctv_V3.PY   # 主程式：即時 CCTV YOLO11-seg 判釋
 ├── index.html                         # GitHub Pages 入口（導向 demo 監控台）
 ├── web_gis/
@@ -280,8 +277,6 @@ docker compose restart prometheus
 ├── camera_status_demo.json            # 示範用測站狀態檔
 ├── cctv_demo.json                     # 示範用攝影機清單
 ├── tests/test_server.py               # server.py 單元與煙霧測試
-├── docs/                              # YOLO11 訓練紀錄
-├── render.yaml                        # Render 部署設定
 ├── requirements.txt                   # 網頁服務相依套件
 └── requirements-detector.txt          # 本機判釋端相依套件（YOLO、Selenium 等）
 ```
@@ -328,14 +323,6 @@ docker compose restart prometheus
 ]
 ```
 
----
-
-## 部署到 Render
-
-1. Fork 本專案。
-2. 至 [Render.com](https://render.com) 建立 Web Service，會自動偵測 [render.yaml](render.yaml)。
-3. 於環境變數設定 `SYNC_API_KEY` 供 `sync_to_cloud.py` 上傳。
-4. 雲端僅負責網頁儀表板，YOLO 判釋於本機執行後同步上傳。
 
 ---
 

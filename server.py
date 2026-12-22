@@ -56,12 +56,12 @@ JPEG_MAGIC_BYTES = b"\xff\xd8\xff"
 
 
 def sanitize_camera_name(camera: str) -> str:
-    """Keep a canonical, path-safe camera directory name (shared contract with sync_to_cloud.py)."""
+    """Keep a canonical, path-safe camera directory name."""
     return "".join(c for c in str(camera or "") if c.isalnum() or c in "-_()（）")
 
 
 def sanitize_filename(filename: str) -> str:
-    """Keep a canonical, path-safe JPEG filename (shared contract with sync_to_cloud.py)."""
+    """Keep a canonical, path-safe JPEG filename."""
     base = Path(str(filename or "")).name
     safe = "".join(c for c in base if c.isalnum() or c in "-_.")
     safe = safe.lstrip(".")
