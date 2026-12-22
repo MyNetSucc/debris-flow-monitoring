@@ -31,6 +31,10 @@ def _post(path: str, **kwargs) -> httpx.Response:
     return _request("POST", path, **kwargs)
 
 
+ACK_KEY = "test-ack-key"
+ACK_HEADERS = {"X-API-Key": ACK_KEY}
+
+
 def test_import_and_app_instance():
     assert server.app is not None
     assert server.app.title == "Debris Flow Monitoring API"
@@ -118,9 +122,11 @@ def test_metrics_corrupt_and_nondict_status_file(tmp_path: Path):
 
 def test_post_acks_valid_and_unack(tmp_path: Path):
     acks_file = tmp_path / "logs" / "acks.jsonl"
-    with mock.patch.object(server, "ACKS_FILE", acks_file):
+    with mock.patch.object(server, "ACKS_FILE", acks_file), \
+            mock.patch.object(server, "ACK_API_KEY", ACK_KEY):
         resp = _post(
             "/api/acks",
+            headers=ACK_HEADERS,
             json={
                 "action": "ack",
                 "camera": "Station A",
@@ -139,6 +145,7 @@ def test_post_acks_valid_and_unack(tmp_path: Path):
 
         unack = _post(
             "/api/acks",
+            headers=ACK_HEADERS,
             json={"action": "unack", "camera": "Station A", "by": "Alice"},
         )
         assert unack.status_code == 200
@@ -147,16 +154,31 @@ def test_post_acks_valid_and_unack(tmp_path: Path):
 
 def test_post_acks_validation_errors(tmp_path: Path):
     acks_file = tmp_path / "logs" / "acks.jsonl"
-    with mock.patch.object(server, "ACKS_FILE", acks_file):
+    with mock.patch.object(server, "ACKS_FILE", acks_file), \
+            mock.patch.object(server, "ACK_API_KEY", ACK_KEY):
         # Missing required fields
-        assert _post("/api/acks", json={"action": "ack", "by": "Alice", "reason": "fp_noise"}).status_code == 400
-        assert _post("/api/acks", json={"action": "ack", "camera": "Cam", "reason": "fp_noise"}).status_code == 400
-        assert _post("/api/acks", json={"action": "ack", "camera": "Cam", "by": "Alice"}).status_code == 400
+        assert _post("/api/acks", headers=ACK_HEADERS, json={"action": "ack", "by": "Alice", "reason": "fp_noise"}).status_code == 400
+        assert _post("/api/acks", headers=ACK_HEADERS, json={"action": "ack", "camera": "Cam", "reason": "fp_noise"}).status_code == 400
+        assert _post("/api/acks", headers=ACK_HEADERS, json={"action": "ack", "camera": "Cam", "by": "Alice"}).status_code == 400
         # Invalid action / reason
-        assert _post("/api/acks", json={"action": "bogus", "camera": "Cam", "by": "Alice", "reason": "fp_noise"}).status_code == 400
-        assert _post("/api/acks", json={"action": "ack", "camera": "Cam", "by": "Alice", "reason": "invalid"}).status_code == 400
+        assert _post("/api/acks", headers=ACK_HEADERS, json={"action": "bogus", "camera": "Cam", "by": "Alice", "reason": "fp_noise"}).status_code == 400
+        assert _post("/api/acks", headers=ACK_HEADERS, json={"action": "ack", "camera": "Cam", "by": "Alice", "reason": "invalid"}).status_code == 400
         # reason=other requires reasonText
-        assert _post("/api/acks", json={"action": "ack", "camera": "Cam", "by": "Alice", "reason": "other"}).status_code == 400
+        assert _post("/api/acks", headers=ACK_HEADERS, json={"action": "ack", "camera": "Cam", "by": "Alice", "reason": "other"}).status_code == 400
+
+
+def test_post_acks_auth(tmp_path: Path):
+    acks_file = tmp_path / "logs" / "acks.jsonl"
+    payload = {"action": "ack", "camera": "Cam", "by": "Alice", "reason": "fp_noise"}
+    with mock.patch.object(server, "ACKS_FILE", acks_file), \
+            mock.patch.object(server, "ACK_API_KEY", ACK_KEY):
+        assert _post("/api/acks", json=payload).status_code == 401
+        assert _post("/api/acks", headers={"X-API-Key": "wrong"}, json=payload).status_code == 401
+        assert _post("/api/acks", headers=ACK_HEADERS, json=payload).status_code == 200
+    # No key configured at all -> 500, like the sync endpoints.
+    with mock.patch.object(server, "ACKS_FILE", acks_file), \
+            mock.patch.object(server, "ACK_API_KEY", ""):
+        assert _post("/api/acks", headers=ACK_HEADERS, json=payload).status_code == 500
 
 
 # ===== POST /api/sync/status =====

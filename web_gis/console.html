@@ -3047,12 +3047,21 @@
         // examples for whoever next tunes the model.
         images: latest ? { annotated: latest.annotated, raw: latest.raw } : {}
       };
+      // Ack writes require an operator key. It is kept only in
+      // sessionStorage (cleared when the tab closes), never in the repo.
+      let ackKey = sessionStorage.getItem('ackApiKey') || '';
+      if (!ackKey) {
+        ackKey = (prompt('請輸入處置紀錄金鑰（ACK_API_KEY）') || '').trim();
+        if (!ackKey) return false;
+        sessionStorage.setItem('ackApiKey', ackKey);
+      }
       try {
         const r = await fetch('/api/acks', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-API-Key': ackKey },
           body: JSON.stringify(body)
         });
+        if (r.status === 401) sessionStorage.removeItem('ackApiKey');
         if (!r.ok) { console.warn('ack rejected', await r.text()); return false; }
         const a = await fetchJSON(['/api/acks']);
         S.acks = new Map(Object.entries(a.acks || {}));

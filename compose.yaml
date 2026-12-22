@@ -4,12 +4,14 @@ services:
       context: .
       dockerfile: Dockerfile
     image: ymc0/debris-flow-monitoring:latest
+    user: "10001:10001"
     ports:
       - "${PORT:-8000}:8000"
     environment:
       PORT: "8000"
       TZ: "Asia/Taipei"
       SYNC_API_KEY: "${SYNC_API_KEY:-}"
+      ACK_API_KEY: "${ACK_API_KEY:-}"
     volumes:
       # Ensure ./camera_status.json exists as a file before `docker compose up`
       # (otherwise Docker will create it as a directory).
@@ -33,13 +35,12 @@ services:
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.13.7
     ports:
-      - "${PROMETHEUS_PORT:-9090}:9090"
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --web.enable-lifecycle
     volumes:
       - ./monitoring:/etc/prometheus:ro
       - prometheus_data:/prometheus

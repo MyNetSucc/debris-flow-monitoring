@@ -13,7 +13,11 @@ COPY server.py camera_status_demo.json cctv_demo.json ./
 COPY web_gis ./web_gis
 COPY saved_images/demo ./saved_images/demo
 
-RUN mkdir -p /app/saved_images /app/logs/metrics
+RUN mkdir -p /app/saved_images /app/logs/metrics \
+    && useradd --uid 10001 --no-create-home appuser \
+    && chown -R appuser:appuser /app/saved_images /app/logs
+
+USER appuser
 
 EXPOSE 8000
 
