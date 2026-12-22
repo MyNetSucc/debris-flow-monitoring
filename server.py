@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 # Paths
 BASE_DIR = Path(__file__).parent
-CAMERA_STATUS_FILE = BASE_DIR / "camera_status.json"
+CAMERA_STATUS_FILE = Path(os.environ.get("CAMERA_STATUS_FILE") or BASE_DIR / "camera_status.json")
 SAVED_IMAGES_DIR = BASE_DIR / "saved_images"
 WEB_GIS_DIR = BASE_DIR / "web_gis"
 LOGS_DIR = BASE_DIR / "logs"
@@ -98,17 +98,19 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS
-# allow_credentials=True combined with allow_origins=["*"] is invalid per the CORS
-# spec and browsers reject it. Auth here is a plain X-API-Key header, not cookies,
-# so credentials are not needed.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS: same-origin by default (the console is served by this app, so it needs
+# no CORS at all). Set CORS_ORIGINS to a comma-separated allowlist only when a
+# page on another origin must call the API; "*" is honoured only if the operator
+# writes it explicitly.
+_cors_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["X-API-Key", "Content-Type"],
+    )
 
 # API Key
 API_KEY = os.environ.get("SYNC_API_KEY", "")
@@ -277,13 +279,30 @@ def get_status():
     demo_data = safe_read_json(BASE_DIR / "camera_status_demo.json", {})
     return JSONResponse(content=demo_data)
 
+# Fields safe to expose without auth. The real cctv.json is local sensitive
+# data: its stream URLs must not leak to anyone who can reach :8000 (or, with
+# CORS open, to any web page a duty officer happens to visit).
+CCTV_PUBLIC_FIELDS = ("攝影機名稱", "縣市", "行政區", "架設或拍攝地點", "經度", "緯度")
+
+
+def _public_cctv(data):
+    if os.environ.get("EXPOSE_CCTV_URLS") == "1":
+        return data
+    if not isinstance(data, list):
+        return []
+    return [
+        {k: row[k] for k in CCTV_PUBLIC_FIELDS if k in row}
+        for row in data if isinstance(row, dict)
+    ]
+
+
 @app.get("/api/cctv")
 def get_cctv():
-    """Get CCTV camera list"""
+    """Get CCTV camera list (stream URLs filtered unless EXPOSE_CCTV_URLS=1)."""
     for filename in ["cctv.json", "cctv_demo.json"]:
         data = safe_read_json(BASE_DIR / filename)
         if data is not None:
-            return JSONResponse(content=data)
+            return JSONResponse(content=_public_cctv(data))
     return JSONResponse(content=[])
 
 @app.get("/camera_status.json")

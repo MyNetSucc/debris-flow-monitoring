@@ -7,6 +7,7 @@ secrets.env
 weights/
 cctv.json
 cctv_full.json
+state/
 camera_status.json
 camera_status.json.*
 alert_state.json

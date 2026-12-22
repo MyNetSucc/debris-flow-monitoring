@@ -43,19 +43,17 @@ try {
     }
     Write-Host "[OK] Docker Engine 已就緒。" -ForegroundColor Green
 
-    # Avoid Docker creating camera_status.json as an empty directory on first bind mount.
-    $statusPath = Join-Path $PSScriptRoot "camera_status.json"
-    if (Test-Path $statusPath) {
-        $item = Get-Item $statusPath
-        if ($item.PSIsContainer) {
-            Write-Error "[ERROR] camera_status.json 目前是資料夾而非檔案，請先移除該資料夾後重試。"
-            exit 1
-        }
-    } else {
+    # Ensure runtime state directory and initial state/camera_status.json exist.
+    $stateDir = Join-Path $PSScriptRoot "state"
+    if (-not (Test-Path $stateDir)) {
+        New-Item -ItemType Directory -Path $stateDir | Out-Null
+    }
+    $statusPath = Join-Path $stateDir "camera_status.json"
+    if (-not (Test-Path $statusPath)) {
         $demoPath = Join-Path $PSScriptRoot "camera_status_demo.json"
         if (Test-Path $demoPath) {
             Copy-Item $demoPath $statusPath
-            Write-Host "[INFO] 找不到 camera_status.json，已先由 camera_status_demo.json 建立示範檔。" -ForegroundColor Yellow
+            Write-Host "[INFO] 找不到 state/camera_status.json，已先由 camera_status_demo.json 建立示範檔。" -ForegroundColor Yellow
         }
     }
 
@@ -99,7 +97,7 @@ try {
     Write-Host ""
     Write-Host "如需啟動 YOLO 判釋端（本腳本不會自動啟動），請另開終端機執行：" -ForegroundColor Yellow
     Write-Host "  conda activate yolo-ultra"
-    Write-Host "  python yolo11m_seg_detectfromcctv_V3.PY"
+    Write-Host "  python yolo11m_seg_detectfromcctv_V3.PY --status-json state/camera_status.json"
     Write-Host ""
     Write-Host "停止服務請執行：.\stop-local.ps1"
 } finally {

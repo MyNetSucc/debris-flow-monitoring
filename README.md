@@ -93,12 +93,14 @@ flowchart LR
 
 > **注意**：`web` 容器以非 root 使用者（uid 10001）執行。Linux 主機上掛載的 `./saved_images`、`./logs` 目錄需讓 uid 10001 可寫（例如 `chown -R 10001:10001 saved_images logs`）；Windows Docker Desktop 通常不受影響。
 >
-> **注意**：`compose.yaml` 會將 `./camera_status.json` 以 bind mount 掛載進容器。若該檔案在主機上不存在，Docker 會自動把它建成**目錄**而導致讀取失敗。首次啟動前請先準備真實檔案，或暫時複製示範檔測試：
+> **注意**：狀態檔改以**目錄**掛載（`./state:/app/state`，容器內路徑由 `CAMERA_STATUS_FILE=/app/state/camera_status.json` 指定）。判釋端以 `os.replace` 原子置換 `camera_status.json` 會換 inode，舊的單檔 bind mount 在 Linux 上會永遠讀到舊檔。既有部署遷移：把主機上的 `camera_status.json`（與 `alert_state.json`）移入 `state/` 目錄即可；判釋端啟動時以 `--status-json state/camera_status.json` 指向新位置。
+>
+> **注意**：`GET /api/cctv` 與 `GET /cctv.json` 預設**不回傳影像連結網址**（僅站名、縣市、行政區、地點、經緯度），CORS 預設不開放跨來源。監控台即時影像走 `camera_status.json` 的相對路徑，不受影響；若確需完整欄位，設 `EXPOSE_CCTV_URLS=1`，跨來源呼叫設 `CORS_ORIGINS`（逗號分隔白名單）。
 
 ```bash
-# 1. 準備 camera_status.json（測試用可先複製 demo 檔）
-cp camera_status_demo.json camera_status.json
-# Windows PowerShell：Copy-Item camera_status_demo.json camera_status.json
+# 1. 準備 state 目錄（測試用可先複製 demo 檔；既有部署改移入真實檔案）
+mkdir -p state && cp camera_status_demo.json state/camera_status.json
+# Windows PowerShell：New-Item -ItemType Directory -Force state; Copy-Item camera_status_demo.json state/camera_status.json
 
 # 2. 建置並啟動 web 與 prometheus
 docker compose up -d --build
@@ -121,7 +123,7 @@ docker compose ps
 
 ```bash
 docker compose down
-rm -f camera_status.json
+rm -f state/camera_status.json
 ```
 
 ### 方式二：本機開發
@@ -200,7 +202,7 @@ python yolo11m_seg_detectfromcctv_V3.PY --conf 0.6               # 調整信心�
 | `GET /api/health` | 伺服器詳細健康狀態（JSON） |
 | `GET /api/stats` | 上傳與同步統計 |
 | `GET /camera_status.json` / `GET /api/status` | 各站即時狀態（缺檔時退回 `camera_status_demo.json`） |
-| `GET /cctv.json` / `GET /api/cctv` | 攝影機清單（缺檔時退回 `cctv_demo.json`） |
+| `GET /cctv.json` / `GET /api/cctv` | 攝影機清單，預設不含影像連結網址（`EXPOSE_CCTV_URLS=1` 才回完整欄位；缺檔時退回 `cctv_demo.json`） |
 | `GET /api/metrics/{站名}` | 該站近 24 小時逐幀紀錄（超量自動降採樣並保留燈號轉換點） |
 | `GET /api/events` | 燈號轉換歷史 + 各站最近一次影像抓取失敗（尾端讀取 `events.jsonl`） |
 | `GET /api/acks` | 各站目前處置狀態 |
@@ -338,6 +340,6 @@ docker compose restart prometheus
 Real-time debris-flow monitoring over Taiwan's CCTV network using **YOLO11-seg**, served through a containerized **FastAPI** web backend (`server.py`), a zero-CDN single-file operations console (`web_gis/console.html`), and **Prometheus** alerting (`monitoring/`).
 
 - **Intentional two-step red alert**: A station enters red only when debris flow or rock movement is detected **while already yellow**, and holds red for 24h (`HOLD_RED_SEC`). Do not "fix" this hysteresis logic or equate it with the offline inference script.
-- **Quick start**: Copy `camera_status_demo.json` to `camera_status.json`, run `docker compose up -d --build`, then open `http://localhost:8000/` (console), `/healthz`, `/metrics`, and `http://localhost:9090/` (Prometheus).
+- **Quick start**: Copy `camera_status_demo.json` to `state/camera_status.json`, run `docker compose up -d --build`, then open `http://localhost:8000/` (console), `/healthz`, `/metrics`, and `http://localhost:9090/` (Prometheus).
 - **CI/CD**: GitHub Actions runs tests and Compose smoke checks on PRs and pushes to `main`, and pushes `ymc0/debris-flow-monitoring:{latest,sha-<commit>}` to Docker Hub on `main` pushes using repository secrets.
 - **Public demo**: https://mynetsucc.github.io/debris-flow-monitoring/ (`?demo=1`, fictional stations and synthetic frames only).
