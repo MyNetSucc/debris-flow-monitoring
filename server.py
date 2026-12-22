@@ -113,14 +113,27 @@ app.add_middleware(
 # API Key
 API_KEY = os.environ.get("SYNC_API_KEY", "")
 
-def verify_api_key(x_api_key: Optional[str]) -> bool:
-    """Verify API key for protected endpoints using constant-time comparison."""
-    if not API_KEY:
+def _verify_key(x_api_key: Optional[str], expected: str) -> bool:
+    if not expected:
         raise HTTPException(status_code=500, detail="Server API key not configured")
-    if not x_api_key or not hmac.compare_digest(x_api_key, API_KEY):
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
         stats["errors"] += 1
         raise HTTPException(status_code=401, detail="Invalid API key")
     return True
+
+
+def verify_api_key(x_api_key: Optional[str]) -> bool:
+    """Verify API key for protected endpoints using constant-time comparison."""
+    return _verify_key(x_api_key, API_KEY)
+
+
+# Acknowledgement writes use their own key when set, falling back to the sync
+# key so existing deployments keep working with a single configured secret.
+ACK_API_KEY = os.environ.get("ACK_API_KEY", "") or API_KEY
+
+
+def verify_ack_api_key(x_api_key: Optional[str]) -> bool:
+    return _verify_key(x_api_key, ACK_API_KEY)
 
 def safe_read_json(filepath: Path, default=None):
     """
@@ -477,7 +490,7 @@ def get_acks():
 
 
 @app.post("/api/acks")
-def post_ack(payload: dict = Body(...)):
+def post_ack(payload: dict = Body(...), x_api_key: Optional[str] = Header(None)):
     """
     Record an acknowledgement, an un-acknowledge, or an early release of a held
     red alert.
@@ -489,6 +502,7 @@ def post_ack(payload: dict = Body(...)):
     records an operator decision that the console honours in its presentation;
     the detector keeps holding.
     """
+    verify_ack_api_key(x_api_key)
     def field(name, maxlen, required=True):
         v = payload.get(name)
         v = "" if v is None else str(v).strip()

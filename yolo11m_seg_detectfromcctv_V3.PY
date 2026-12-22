@@ -34,7 +34,18 @@ from selenium.common.exceptions    import TimeoutException, NoSuchElementExcepti
 from urllib.parse import quote, urljoin
 from pathlib import Path
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+# TLS verification is on by default. Only an explicit DETECTOR_TLS_VERIFY=0
+# (for CCTV sources with broken certificates) turns it off, and only then do
+# we silence the resulting warnings.
+TLS_VERIFY = os.environ.get("DETECTOR_TLS_VERIFY", "1") != "0"
+if not TLS_VERIFY:
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# Hard cap on a single downloaded frame (default 20 MiB).
+try:
+    MAX_IMAGE_BYTES = int(os.environ.get("DETECTOR_MAX_IMAGE_BYTES", str(20 * 1024 * 1024)))
+except ValueError:
+    MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 # ================== CLI 參數 ================== #
 # 自動偵測腳本所在目錄，支援相對路徑
@@ -225,10 +236,21 @@ session.mount('http://', adapter)
 session.mount('https://', adapter)
 
 def download(url, timeout=20):
+    """Stream a frame with TLS verification and a hard size cap.
+
+    Returns the image bytes, or None on any failure (including oversize).
+    """
     try:
-        r = session.get(url, timeout=timeout, verify=False)
-        if r.status_code == 200:
-            return r
+        with session.get(url, timeout=timeout, verify=TLS_VERIFY, stream=True) as r:
+            if r.status_code != 200:
+                return None
+            chunks, total = [], 0
+            for chunk in r.iter_content(chunk_size=64 * 1024):
+                total += len(chunk)
+                if total > MAX_IMAGE_BYTES:
+                    return None
+                chunks.append(chunk)
+            return b"".join(chunks)
     except (ReadTimeout, ConnectionError, SSLError):
         pass
     return None
@@ -244,11 +266,14 @@ def read_image_bytes(src: str, timeout=20):
     if m:
         try:
             b64 = DATA_URL_RE.sub('', src.strip())
-            return base64.b64decode(b64)
+            # Reject oversize payloads before decoding (base64 expands ~4/3).
+            if len(b64) > (MAX_IMAGE_BYTES * 4 // 3) + 4:
+                return None
+            data = base64.b64decode(b64)
+            return data if len(data) <= MAX_IMAGE_BYTES else None
         except Exception:
             return None
-    r = download(src, timeout=timeout)
-    return r.content if r is not None else None
+    return download(src, timeout=timeout)
 
 _storage_lock  = threading.Lock()
 _storage_state = {'total': None, 'checked_ts': 0.0}

@@ -93,6 +93,8 @@ flowchart LR
 
 ### 方式一：Docker Compose（推薦，含 Web + Prometheus）
 
+> **注意**：`web` 容器以非 root 使用者（uid 10001）執行。Linux 主機上掛載的 `./saved_images`、`./logs` 目錄需讓 uid 10001 可寫（例如 `chown -R 10001:10001 saved_images logs`）；Windows Docker Desktop 通常不受影響。
+>
 > **注意**：`compose.yaml` 會將 `./camera_status.json` 以 bind mount 掛載進容器。若該檔案在主機上不存在，Docker 會自動把它建成**目錄**而導致讀取失敗。首次啟動前請先準備真實檔案，或暫時複製示範檔測試：
 
 ```bash
@@ -204,14 +206,14 @@ python yolo11m_seg_detectfromcctv_V3.PY --conf 0.6               # 調整信心�
 | `GET /api/metrics/{站名}` | 該站近 24 小時逐幀紀錄（超量自動降採樣並保留燈號轉換點） |
 | `GET /api/events` | 燈號轉換歷史 + 各站最近一次影像抓取失敗（尾端讀取 `events.jsonl`） |
 | `GET /api/acks` | 各站目前處置狀態 |
-| `POST /api/acks` | 記錄確認／取消／解除，需帶 `by` 與 `reason` |
+| `POST /api/acks` | 記錄確認／取消／解除，需帶 `by`、`reason` 與 `X-API-Key`（`ACK_API_KEY`，未設定時沿用 `SYNC_API_KEY`） |
 | `POST /api/sync/status` / `POST /api/sync/image` / `POST /api/cleanup` | 雲端同步端點（需 `X-API-Key` 驗證） |
 
 ---
 
 ## 監控與告警（Prometheus）
 
-Prometheus 設定位於 [monitoring/prometheus.yml](monitoring/prometheus.yml)，透過 Docker Compose 服務名稱 `web:8000` 每 `15s` 抓取 `/metrics`，並載入 [monitoring/alerts.yml](monitoring/alerts.yml)。
+Prometheus 設定位於 [monitoring/prometheus.yml](monitoring/prometheus.yml)，透過 Docker Compose 服務名稱 `web:8000` 每 `15s` 抓取 `/metrics`，並載入 [monitoring/alerts.yml](monitoring/alerts.yml)。映像釘版 `prom/prometheus:v3.13.7`（LTS），埠僅綁 `127.0.0.1`（本機存取），且未啟用 `--web.enable-lifecycle`；需遠端查看時請另以反向代理加認證處理。
 
 ### `/metrics` 指標表
 
@@ -237,8 +239,8 @@ Prometheus 設定位於 [monitoring/prometheus.yml](monitoring/prometheus.yml)�
 docker compose exec prometheus promtool check config /etc/prometheus/prometheus.yml
 docker compose exec prometheus promtool check rules /etc/prometheus/alerts.yml
 
-# 修改 monitoring/*.yml 後熱重載（已啟用 --web.enable-lifecycle）
-curl -X POST http://localhost:9090/-/reload
+# 修改 monitoring/*.yml 後重啟 Prometheus 套用（lifecycle 端點已停用）
+docker compose restart prometheus
 ```
 
 ---
@@ -306,6 +308,9 @@ curl -X POST http://localhost:9090/-/reload
 | `PROMETHEUS_PORT` | `9090` | `prometheus` 服務對外埠號（Compose） |
 | `TZ` | `Asia/Taipei` | 容器時區（對應偵測端本地時間字串） |
 | `SYNC_API_KEY` | 空字串 | `POST /api/sync/*` 與 `/api/cleanup` 的 `X-API-Key` 驗證 |
+| `ACK_API_KEY` | 空字串 | `POST /api/acks` 的 `X-API-Key` 驗證；未設定時沿用 `SYNC_API_KEY`，兩者皆未設定回 500 |
+| `DETECTOR_TLS_VERIFY` | `1` | 判釋端下載影像的 TLS 憑證驗證；僅在來源憑證有問題時才設 `0`（有中間人攻擊風險） |
+| `DETECTOR_MAX_IMAGE_BYTES` | `20971520`（20 MiB） | 判釋端單張影像下載大小上限，超過即放棄該幀 |
 
 `cctv.json` 格式範例：
 
