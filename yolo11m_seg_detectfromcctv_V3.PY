@@ -467,7 +467,7 @@ def write_camera_status(cam: str, entry: dict):
     ★ 執行緒安全地更新並寫出 camera_status.json。
       原本每個 worker 直接 open(...,'w') 覆寫同一個檔案且沒有任何鎖，
       兩條執行緒同時寫入會互相截斷，產生半截 / 壞掉的 JSON；
-      讀取端（server.py、sync_to_cloud.py）就會整批漏掉更新。
+      讀取端（server.py）就會整批漏掉更新。
       先寫暫存檔再 os.replace（原子性 rename），讀取端不會再看到寫到一半的檔案。
     """
     with status_lock:
@@ -782,8 +782,7 @@ def detect_once(cam, url, driver: webdriver.Chrome):
         # ★ 一律存「相對路徑」而非絕對網址。原本寫入 http://127.0.0.1:8000/...，
         #   只有在本機且剛好用 8000 埠瀏覽時才顯示得出影像；換埠、從區網其他機器
         #   或手機開啟時，127.0.0.1 會指向觀看者自己的電腦而全部破圖。
-        #   （雲端版之所以正常，是因為 sync_to_cloud.rewrite_urls() 上傳前又把前綴拿掉。）
-        #   相對路徑會自動對應到當下提供頁面的來源，本機與雲端都正確。
+        #   相對路徑會自動對應到當下提供頁面的來源。
         cam_q   = quote(cam);   det_q = quote(fname_det); raw_q = quote(fname_raw)
         det_url = f'/saved_images/{cam_q}/{det_q}'
         raw_url = f'/saved_images/{cam_q}/{raw_q}'

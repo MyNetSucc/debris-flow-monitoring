@@ -38,9 +38,3 @@ numpy>=2.0
 selenium>=4.6
 requests>=2.31
 urllib3>=2.0
-
-# --- cloud sync (sync_to_cloud.py) ---
-watchdog>=4.0
-
-# --- offline inference (debris_offline_inference.py) ---
-tqdm>=4.66
